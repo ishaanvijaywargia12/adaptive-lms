@@ -53,7 +53,8 @@ public class SecurityConfig {
     @Order(2)
     public SecurityFilterChain apiFilterChain(HttpSecurity http) throws Exception {
         http
-            .securityMatcher("/api/**", "/public/**", "/actuator/**", "/swagger-ui/**", "/api-docs/**")
+            .securityMatcher("/api/**", "/public/**", "/actuator/**", "/swagger-ui/**", "/swagger-ui.html",
+                    "/api-docs/**", "/ws/**")
             .csrf(AbstractHttpConfigurer::disable)
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(session ->
@@ -63,6 +64,9 @@ public class SecurityConfig {
                 .requestMatchers("/actuator/health", "/actuator/info", "/actuator/metrics").permitAll()
                 .requestMatchers("/swagger-ui/**", "/api-docs/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/api/search/courses", "/api/search/autocomplete").permitAll()
+                // The SockJS handshake cannot carry a bearer token; STOMP CONNECT is
+                // authenticated by WebSocketAuthInterceptor instead.
+                .requestMatchers("/ws/**").permitAll()
                 .anyRequest().authenticated()
             )
             .oauth2ResourceServer(oauth2 -> oauth2
@@ -78,6 +82,9 @@ public class SecurityConfig {
     public SecurityFilterChain defaultSecurityFilterChain(HttpSecurity http) throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable) // Simplify for demo/login
+            // The auth server chain only matches each endpoint's real methods (e.g. POST on
+            // /oauth2/token), so CORS preflight OPTIONS requests for those endpoints land here
+            .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/error").permitAll()
                 .anyRequest().authenticated()

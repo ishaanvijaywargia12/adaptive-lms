@@ -2,13 +2,17 @@ package com.lms.module.lesson.service;
 
 import com.lms.common.exception.ResourceNotFoundException;
 import com.lms.common.service.MinioStorageService;
+import com.lms.common.exception.BusinessLogicException;
+import com.lms.module.ai.service.RagIngestionRequestService;
 import com.lms.module.lesson.entity.Lesson;
+import com.lms.module.module.repository.CourseModuleRepository;
 import com.lms.module.lesson.repository.LessonRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,6 +24,8 @@ public class LessonService {
 
     private final LessonRepository lessonRepository;
     private final MinioStorageService minioStorageService;
+    private final CourseModuleRepository moduleRepository;
+    private final RagIngestionRequestService ragIngestion;
 
     @Transactional
     public Lesson createLesson(UUID moduleId, CreateLessonRequest request) {
@@ -52,9 +58,24 @@ public class LessonService {
     @Transactional
     public Lesson confirmUpload(UUID lessonId, String objectKey) {
         Lesson lesson = getLesson(lessonId);
+        if (!objectKey.startsWith(buildObjectKey(lesson, ""))) {
+            throw new BusinessLogicException("That object key does not belong to this lesson");
+        }
         // Store the durable key, not an expiring presigned URL
         lesson.setContentUrl(objectKey);
-        return lessonRepository.save(lesson);
+        Lesson saved = lessonRepository.save(lesson);
+
+        if (lesson.getContentType() == Lesson.ContentType.PDF) {
+            requestRagIngestion(lesson, objectKey);
+        }
+        return saved;
+    }
+
+    /** A PDF lesson is course material, so make it searchable by the doubt pipeline. */
+    private void requestRagIngestion(Lesson lesson, String objectKey) {
+        UUID courseId = moduleRepository.findCourseIdByModuleId(lesson.getModuleId())
+                .orElseThrow(() -> new ResourceNotFoundException("Course for lesson " + lesson.getId()));
+        ragIngestion.requestIngestion(courseId, objectKey, Path.of(objectKey).getFileName().toString());
     }
 
     /**
@@ -89,7 +110,9 @@ public class LessonService {
             case PDF -> "pdfs";
             default -> "misc";
         };
-        return folder + "/" + lesson.getModuleId() + "/" + lesson.getId() + "/" + filename;
+        // getFileName drops any path a client put in the name, so a key cannot escape this folder
+        String safeName = filename.isEmpty() ? "" : Path.of(filename).getFileName().toString();
+        return folder + "/" + lesson.getModuleId() + "/" + lesson.getId() + "/" + safeName;
     }
 
     public record CreateLessonRequest(

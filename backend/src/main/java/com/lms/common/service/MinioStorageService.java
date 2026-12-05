@@ -2,8 +2,8 @@ package com.lms.common.service;
 
 import io.minio.*;
 import io.minio.http.Method;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -17,11 +17,17 @@ import java.util.concurrent.TimeUnit;
  * - Object deletion
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class MinioStorageService {
 
     private final MinioClient minioClient;
+    private final MinioClient minioPresignClient;
+
+    public MinioStorageService(MinioClient minioClient,
+                               @Qualifier("minioPresignClient") MinioClient minioPresignClient) {
+        this.minioClient = minioClient;
+        this.minioPresignClient = minioPresignClient;
+    }
 
     @Value("${minio.buckets.public}")
     private String publicBucket;
@@ -41,7 +47,7 @@ public class MinioStorageService {
      */
     public String getPresignedUploadUrl(String bucket, String objectKey) {
         try {
-            return minioClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+            return minioPresignClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
                     .method(Method.PUT)
                     .bucket(bucket)
                     .object(objectKey)
@@ -65,7 +71,7 @@ public class MinioStorageService {
      */
     public String generatePresignedUrl(String bucket, String objectKey, int expirySeconds) {
         try {
-            return minioClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+            return minioPresignClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
                     .method(Method.GET)
                     .bucket(bucket)
                     .object(objectKey)
@@ -94,6 +100,10 @@ public class MinioStorageService {
             log.error("Failed to upload to MinIO {}/{}: {}", bucket, objectKey, e.getMessage());
             throw new RuntimeException("MinIO upload failed", e);
         }
+    }
+
+    public java.io.InputStream openObject(String bucket, String objectKey) throws Exception {
+        return minioClient.getObject(GetObjectArgs.builder().bucket(bucket).object(objectKey).build());
     }
 
     public String uploadCertificate(String tenantId, String studentId, String courseId, byte[] pdfBytes) {

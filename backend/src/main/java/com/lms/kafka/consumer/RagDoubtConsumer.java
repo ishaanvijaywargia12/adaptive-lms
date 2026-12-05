@@ -16,9 +16,9 @@ import org.springframework.stereotype.Component;
  * Listens on {@code lms.rag.doubt.submitted} and delegates to
  * {@link RagQueryService} to perform:
  * <ol>
- *   <li>Embed the student's question via OpenAI text-embedding-ada-002</li>
+ *   <li>Embed the student's question locally with AllMiniLmL6V2 (384 dims)</li>
  *   <li>Retrieve top-K chunks from Qdrant filtered by tenantId + courseId</li>
- *   <li>Generate a structured answer via gpt-4o-mini</li>
+ *   <li>Generate a structured answer via Google Gemini</li>
  *   <li>Cache the answer in Redis (SHA-256 keyed)</li>
  *   <li>Persist to PostgreSQL {@code doubt_sessions}</li>
  *   <li>Notify the student via the existing notification pipeline</li>
@@ -40,6 +40,7 @@ public class RagDoubtConsumer {
             containerFactory = "kafkaListenerContainerFactory"
     )
     public void onDoubtSubmitted(RagDoubtSubmittedEvent event) {
+        String previousTenant = TenantContext.getCurrentTenant();
         TenantContext.setCurrentTenant(event.getTenantId());
         try {
             log.info("[RAG-QUERY] START eventId={} sessionId={} tenantId={} courseId={}",
@@ -53,7 +54,7 @@ public class RagDoubtConsumer {
                     event.getEventId(), event.getSessionId(), ex.getMessage(), ex);
             kafkaProducerService.publishDoubtDlq(event);
         } finally {
-            TenantContext.clear();
+            TenantContext.restore(previousTenant);
         }
     }
 }

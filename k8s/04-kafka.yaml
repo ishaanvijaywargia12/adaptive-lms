@@ -114,7 +114,8 @@ spec:
                 lms.certificate.issued lms.badge.earned lms.live.session.started \
                 lms.live.session.ended lms.enrollment.confirmed lms.course.published \
                 lms.notification.send lms.rag.document.ingestion.requested \
-                lms.rag.document.ingestion.dlq lms.rag.doubt.submitted lms.rag.doubt.dlq; do
+                lms.rag.document.ingestion.dlq lms.rag.document.indexed \
+                lms.rag.doubt.submitted lms.rag.doubt.dlq; do
                 kafka-topics --bootstrap-server kafka:29092 \
                   --create --if-not-exists --topic $topic \
                   --partitions 3 --replication-factor 1

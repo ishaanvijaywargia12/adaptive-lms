@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import Sidebar from "./components/Sidebar";
 import { login } from "./lib/auth";
+import { useLiveNotifications } from "./lib/useLiveNotifications";
 import Callback from "./pages/Callback";
 
 // Lazy-loaded pages
@@ -59,13 +60,11 @@ const LandingPage = () => (
         <span className="text-4xl">🎓</span>
       </div>
 
-      <h1 className="text-5xl font-black text-white mb-4 leading-tight">
-        Learn  <span className="bg-gradient-to-r from-brand-400 to-purple-400 bg-clip-text text-transparent">Smarter</span>,<br />
-        Not Harder
-      </h1>
+      <h1 className="text-6xl font-black text-white mb-3 leading-tight">Socrates</h1>
+      <p className="text-2xl font-semibold text-brand-400 mb-6">RAG-Powered Learning Platform</p>
 
       <p className="text-xl text-slate-400 mb-10 leading-relaxed">
-        AI-powered adaptive learning paths tailored to your progress.
+        Get answers from your own course material.
         Earn certificates, compete on leaderboards, join live sessions.
       </p>
 
@@ -86,9 +85,9 @@ const LandingPage = () => (
 
       <div className="grid grid-cols-3 gap-6 mt-16 text-center">
         {[
-          { stat: "10K+", label: "Active Learners" },
-          { stat: "500+", label: "Expert Courses" },
-          { stat: "95%", label: "Completion Rate" },
+          { stat: "AI", label: "Answers from your course PDFs" },
+          { stat: "XP", label: "Points, badges and leaderboards" },
+          { stat: "PDF", label: "Verifiable certificates" },
         ].map(({ stat, label }) => (
           <div key={label} className="card">
             <p className="text-3xl font-black text-white">{stat}</p>
@@ -102,6 +101,7 @@ const LandingPage = () => (
 
 const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [collapsed, setCollapsed] = useState(false);
+  useLiveNotifications();
 
   return (
     <div className="flex min-h-screen bg-surface">

@@ -26,6 +26,8 @@ import java.util.UUID;
  */
 @Data
 @Builder
+@lombok.NoArgsConstructor
+@lombok.AllArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class StructuredDoubtAnswer implements Serializable {
 

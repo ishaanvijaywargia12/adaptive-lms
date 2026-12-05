@@ -20,6 +20,7 @@ public class AiRecommendation extends BaseEntity {
     @Column(name = "reason", columnDefinition = "TEXT")
     private String reason;
 
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.NUMERIC)
     @Column(name = "confidence_score")
     private Double confidenceScore;
 

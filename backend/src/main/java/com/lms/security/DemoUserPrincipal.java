@@ -23,10 +23,13 @@ public class DemoUserPrincipal implements UserDetails {
     private final String lastName;
     private final User.UserRole role;
     private final boolean active;
+    private final String tenantSchema;
+    private final java.util.UUID userId;
 
     public DemoUserPrincipal(String email, String encodedPassword,
                               String firstName, String lastName,
-                              User.UserRole role, boolean active) {
+                              User.UserRole role, boolean active, String tenantSchema,
+                              java.util.UUID userId) {
         this.username  = email;
         this.password  = encodedPassword;
         this.email     = email;
@@ -34,6 +37,8 @@ public class DemoUserPrincipal implements UserDetails {
         this.lastName  = lastName;
         this.role      = role;
         this.active    = active;
+        this.tenantSchema = tenantSchema;
+        this.userId = userId;
     }
 
     @Override

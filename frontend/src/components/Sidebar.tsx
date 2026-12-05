@@ -55,7 +55,7 @@ const Sidebar: React.FC<{ collapsed: boolean; onToggle: () => void }> = ({ colla
               exit={{ opacity: 0, x: -10 }}
               className="font-bold text-white text-lg whitespace-nowrap"
             >
-              AdaptiveLMS
+              Socrates
             </motion.span>
           )}
         </AnimatePresence>

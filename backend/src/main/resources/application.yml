@@ -1,6 +1,6 @@
 spring:
   application:
-    name: adaptive-lms-backend
+    name: socrates-backend
 
   # ─── DataSource (set per profile) ─────────────────────────────────────────
   datasource:
@@ -26,7 +26,6 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
-        multiTenancy: SCHEMA
         format_sql: true
         default_batch_fetch_size: 25
 
@@ -47,9 +46,6 @@ spring:
           max-active: 16
           max-idle: 8
           min-idle: 2
-    elasticsearch:
-      repositories:
-        enabled: true
 
   # ─── Kafka ────────────────────────────────────────────────────────────────
   kafka:
@@ -65,8 +61,10 @@ spring:
       group-id: lms-consumer-group
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      # Wrapped so one malformed message is logged and skipped, not retried forever
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
         spring.json.trusted.packages: "com.lms.kafka.event"
 
   # ─── Mail ─────────────────────────────────────────────────────────────────
@@ -78,14 +76,6 @@ spring:
     properties:
       mail.smtp.auth: false
       mail.smtp.starttls.enable: false
-
-  # ─── Security / OAuth2 ────────────────────────────────────────────────────
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: ${KEYCLOAK_AUTH_SERVER_URL:http://localhost:8180}/realms/{tenant}
-          # We override this per-tenant in JwtDecoder bean
 
   # ─── Cache ────────────────────────────────────────────────────────────────
   cache:
@@ -102,21 +92,20 @@ spring:
 
 # ─── Server ──────────────────────────────────────────────────────────────────
 server:
-  port: 8080
+  port: ${PORT:8080}
+  # Trust X-Forwarded-* from the proxy in front (nginx, Render) so redirects keep the public scheme and host
+  forward-headers-strategy: framework
   compression:
     enabled: true
     mime-types: application/json,text/plain,application/xml
   servlet:
     context-path: /
 
-# ─── Elasticsearch ───────────────────────────────────────────────────────────
-spring.elasticsearch.uris: ${ELASTICSEARCH_URI:http://localhost:9200}
-spring.elasticsearch.connection-timeout: 5000
-spring.elasticsearch.socket-timeout: 30000
-
 # ─── MinIO ───────────────────────────────────────────────────────────────────
 minio:
   url: ${MINIO_URL:http://localhost:9000}
+  # Host browsers use for presigned uploads and downloads
+  public-url: ${MINIO_PUBLIC_URL:${MINIO_URL:http://localhost:9000}}
   access-key: ${MINIO_ACCESS_KEY:minioadmin}
   secret-key: ${MINIO_SECRET_KEY:minioadmin123}
   buckets:
@@ -125,18 +114,10 @@ minio:
     submissions: lms-submissions
     certificates: lms-certificates
 
-# ─── Keycloak Admin (dev only — not used in demo/prod) ──────────────────────
-# keycloak:
-#   auth-server-url: http://localhost:8180
-#   admin:
-#     username: admin
-#     password: admin123
-#     client-id: admin-cli
-#     realm: master
-
 # ─── Gemini / LangChain4j ────────────────────────────────────────────────────
 gemini:
   api-key: ${GEMINI_API_KEY:}
+  model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
 
 # ─── Qdrant Vector Database ────────────────────────────────────────────────
 qdrant:
@@ -162,14 +143,16 @@ lms:
   tenant:
     # Default tenant slug for single-tenant demo deployments
     # (used when no X-Tenant-ID header and no subdomain found)
-    default-slug: ${LMS_DEFAULT_TENANT:}
+    default-slug: ${LMS_DEFAULT_TENANT:demo}
+    # More tenants to create with their own demo users and content, e.g. "acme"
+    extra-seed-tenants: ${LMS_EXTRA_SEED_TENANTS:}
 
 # ─── App Config ──────────────────────────────────────────────────────────
 app:
   base-url: ${APP_BASE_URL:http://localhost}
   plagiarism-threshold: ${APP_PLAGIARISM_THRESHOLD:70}
   mail:
-    from: ${MAIL_FROM:noreply@lms.com}
+    from: ${MAIL_FROM:noreply@socrates.demo}
   jwt:
     private-key: ${APP_JWT_PRIVATE_KEY:}
     public-key: ${APP_JWT_PUBLIC_KEY:}
