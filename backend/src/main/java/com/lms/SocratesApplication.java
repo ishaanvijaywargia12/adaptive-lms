@@ -1,5 +1,7 @@
 package com.lms;
 
+import java.util.TimeZone;
+
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cache.annotation.EnableCaching;
@@ -11,9 +13,11 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableJpaAuditing(auditorAwareRef = "auditorProvider")
 @EnableCaching
 @EnableScheduling
-public class AdaptiveLmsApplication {
+public class SocratesApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(AdaptiveLmsApplication.class, args);
+        // Every LocalDateTime in the app means UTC, whatever host it runs on
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        SpringApplication.run(SocratesApplication.class, args);
     }
 }

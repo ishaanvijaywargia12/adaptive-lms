@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
  *   <li>PDF download from MinIO</li>
  *   <li>Text extraction via Apache Tika</li>
  *   <li>Sliding-window chunking</li>
- *   <li>OpenAI embedding via text-embedding-ada-002</li>
+ *   <li>Local embedding via AllMiniLmL6V2 (384 dims)</li>
  *   <li>Upsert to Qdrant with tenant-aware metadata payload</li>
  * </ol>
  * Failures are caught and routed to {@code lms.rag.document.ingestion.dlq} for
@@ -40,6 +40,7 @@ public class RagIngestionConsumer {
             containerFactory = "kafkaListenerContainerFactory"
     )
     public void onDocumentIngestion(RagDocumentIngestionEvent event) {
+        String previousTenant = TenantContext.getCurrentTenant();
         TenantContext.setCurrentTenant(event.getTenantId());
         try {
             log.info("[RAG-INGEST] START eventId={} tenantId={} courseId={} file={}",
@@ -53,7 +54,7 @@ public class RagIngestionConsumer {
                     event.getEventId(), ex.getMessage(), ex);
             kafkaProducerService.publishIngestionDlq(event);
         } finally {
-            TenantContext.clear();
+            TenantContext.restore(previousTenant);
         }
     }
 }

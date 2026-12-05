@@ -36,10 +36,8 @@ jobs:
         env:
           # Placeholder values so Vite does not fail on missing env vars during CI
           VITE_API_URL: http://localhost/api
-          VITE_KEYCLOAK_URL: http://localhost:8180
-          VITE_KEYCLOAK_REALM: lms-demo
-          VITE_KEYCLOAK_CLIENT_ID: lms-frontend
-          VITE_WS_URL: ws://localhost/ws
+          VITE_AUTH_AUTHORITY: http://localhost
+          VITE_WS_URL: http://localhost/ws
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -72,9 +70,5 @@ jobs:
       - name: Report any compiler warnings
         run: mvn -B compile 2>&1 | grep -i "warning:" || echo "No compiler warnings"
 
-      - name: Upload jar artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-jar
-          path: backend/target/adaptive-lms-backend-*.jar
-          retention-days: 1
+      - name: Compose file parses
+        run: docker compose -f ../infra/docker-compose.yml config --quiet

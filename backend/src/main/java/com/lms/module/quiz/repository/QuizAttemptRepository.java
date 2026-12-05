@@ -6,7 +6,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @Repository
@@ -23,5 +22,5 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, UUID> 
            "JOIN CourseModule m ON l.moduleId = m.id " +
            "JOIN Course c ON m.courseId = c.id " +
            "WHERE qa.studentId = :studentId GROUP BY c.categoryId")
-    Map<UUID, Double> getAvgScoreByCategoryForStudent(UUID studentId);
+    List<Object[]> getAvgScoreByCategoryForStudent(UUID studentId);
 }

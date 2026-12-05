@@ -23,7 +23,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: ghcr.io/GITHUB_USERNAME/adaptive-lms-backend:latest
+          image: ghcr.io/GITHUB_USERNAME/socrates-backend:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
@@ -53,16 +53,11 @@ spec:
             - name: MINIO_SECRET_KEY
               valueFrom:
                 secretKeyRef: {name: lms-secrets, key: MINIO_ROOT_PASSWORD}
-            - name: ELASTICSEARCH_URI
-              value: http://elasticsearch:9200
-            - name: KEYCLOAK_AUTH_SERVER_URL
-              value: http://keycloak:8080
-            - name: KEYCLOAK_ADMIN_USERNAME
+            - name: MINIO_PUBLIC_URL
               valueFrom:
-                secretKeyRef: {name: lms-secrets, key: KEYCLOAK_ADMIN}
-            - name: KEYCLOAK_ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef: {name: lms-secrets, key: KEYCLOAK_ADMIN_PASSWORD}
+                secretKeyRef: {name: lms-secrets, key: MINIO_PUBLIC_URL}
+            - name: LMS_DEFAULT_TENANT
+              value: demo
             - name: GEMINI_API_KEY
               valueFrom:
                 secretKeyRef: {name: lms-secrets, key: GEMINI_API_KEY}

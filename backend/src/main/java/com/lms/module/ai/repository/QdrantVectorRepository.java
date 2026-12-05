@@ -144,7 +144,7 @@ public class QdrantVectorRepository {
                     .collect(Collectors.toList());
         } catch (Exception e) {
             log.error("[QDRANT] Search failed tenantId={} courseId={}: {}", tenantId, courseId, e.getMessage());
-            return List.of();
+            throw new RuntimeException("Vector search failed", e);
         }
     }
 
@@ -177,6 +177,7 @@ public class QdrantVectorRepository {
             log.info("[QDRANT] Deleted vectors for tenantId={} courseId={} objectKey={}", tenantId, courseId, objectKey);
         } catch (Exception e) {
             log.error("[QDRANT] Delete failed for objectKey={}: {}", objectKey, e.getMessage());
+            throw new RuntimeException("Could not remove old vectors for " + objectKey, e);
         }
     }
 

@@ -1,6 +1,7 @@
 import { UserManager, WebStorageStateStore, User } from 'oidc-client-ts';
 
-const authority = import.meta.env.VITE_AUTH_AUTHORITY || 'http://localhost:8080';
+// Unset means the login server shares this page's origin (the Docker stack behind nginx)
+const authority = import.meta.env.VITE_AUTH_AUTHORITY || window.location.origin;
 const clientId = import.meta.env.VITE_AUTH_CLIENT_ID || 'lms-frontend';
 const redirectUri = window.location.origin + import.meta.env.BASE_URL + 'callback';
 const postLogoutRedirectUri = window.location.origin + import.meta.env.BASE_URL;
@@ -41,6 +42,14 @@ export const getToken = async (): Promise<string | null> => {
   }
   
   return user.access_token;
+};
+
+/** Base URL for STOMP over SockJS, which only accepts http(s) URLs, never ws(s). */
+export const websocketUrl = (): string => {
+  const configured =
+    import.meta.env.VITE_WS_URL ||
+    (import.meta.env.VITE_API_URL || "").replace(/\/api$/, "") + "/ws";
+  return configured.replace(/^ws/, "http");
 };
 
 export const signinCallback = async (): Promise<void> => {

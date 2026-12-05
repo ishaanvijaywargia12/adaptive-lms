@@ -14,13 +14,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.List;
+
 /**
  * RAG (Retrieval-Augmented Generation) configuration.
  * <p>
  * Registers:
  * <ul>
  *   <li>{@link EmbeddingModel} — Local AllMiniLmL6V2 (384-dimensional output)</li>
- *   <li>{@link ChatLanguageModel} — Google Gemini 1.5 Flash</li>
+ *   <li>{@link ChatLanguageModel} — Google Gemini, model set by {@code gemini.model}</li>
  *   <li>{@link QdrantClient} — gRPC client; auto-creates collection + payload indexes</li>
  * </ul>
  *
@@ -36,6 +38,9 @@ public class RagConfig {
 
     @Value("${gemini.api-key:}")
     private String geminiApiKey;
+
+    @Value("${gemini.model:gemini-3.5-flash-lite}")
+    private String geminiModel;
 
     @Value("${qdrant.host:localhost}")
     private String qdrantHost;
@@ -81,26 +86,24 @@ public class RagConfig {
     }
 
     /**
-     * Google Gemini chat model (gemini-1.5-flash).
-     * Returns a no-op model if API key is missing (graceful degradation for demo without key).
+     * Google Gemini chat model.
+     * Without an API key the model throws, so the doubt ends as FAILED with a clear reason.
+     * It must not return text: that text would be stored as a RESOLVED answer and cached.
      */
     @Bean
     public ChatLanguageModel chatModel() {
         if (geminiApiKey == null || geminiApiKey.isBlank()) {
             log.warn("[RAG] GEMINI_API_KEY is not set. RAG doubt answering will return an error message.");
-            // Return a stub model that returns a clear error message
-            return userMessage -> dev.langchain4j.model.output.Response.from(
-                    dev.langchain4j.data.message.AiMessage.from(
-                            "AI answering is currently unavailable (API key not configured)."
-                    )
-            );
+            return messages -> {
+                throw new IllegalStateException("AI answering is unavailable: GEMINI_API_KEY is not configured.");
+            };
         }
-        log.info("[RAG] Initializing Gemini 1.5 Flash chat model.");
+        log.info("[RAG] Initializing Gemini chat model {}.", geminiModel);
         return GoogleAiGeminiChatModel.builder()
                 .apiKey(geminiApiKey)
-                .modelName("gemini-1.5-flash")
+                .modelName(geminiModel)
                 .temperature(0.2)
-                .maxRetries(3)
+                .maxRetries(5) // Free-tier models often return a short-lived 503 under load
                 .build();
     }
 
@@ -148,41 +151,40 @@ public class RagConfig {
     // ─── Private helpers ──────────────────────────────────────────────────────
 
     private void ensureCollectionExists(QdrantClient client) throws Exception {
-        boolean exists = false;
-        try {
-            client.getCollectionInfoAsync(QDRANT_COLLECTION).get();
-            log.info("[QDRANT] Collection '{}' already exists.", QDRANT_COLLECTION);
-            exists = true;
-        } catch (Exception e) {
-            log.info("[QDRANT] Collection '{}' not found — creating...", QDRANT_COLLECTION);
+        boolean exists = client.collectionExistsAsync(QDRANT_COLLECTION).get();
+        if (exists) {
+            var info = client.getCollectionInfoAsync(QDRANT_COLLECTION).get();
+            long existingSize = info.getConfig().getParams().getVectorsConfig().getParams().getSize();
+            if (existingSize != vectorSize) {
+                // A collection's dimension is fixed at creation, e.g. 1536 from an old OpenAI model.
+                // Every upsert would be rejected, so replace it if there is nothing to lose.
+                if (info.getPointsCount() > 0) {
+                    throw new IllegalStateException("Collection " + QDRANT_COLLECTION + " holds " + info.getPointsCount()
+                            + " " + existingSize + "-dim vectors but the embedding model produces " + vectorSize
+                            + ". Delete the collection and re-ingest the documents.");
+                }
+                log.warn("[QDRANT] Replacing empty {}-dim collection with {} dims.", existingSize, vectorSize);
+                client.deleteCollectionAsync(QDRANT_COLLECTION).get();
+                exists = false;
+            }
+        }
+        if (!exists) {
+            client.createCollectionAsync(
+                    QDRANT_COLLECTION,
+                    VectorParams.newBuilder()
+                            .setSize(vectorSize)
+                            .setDistance(Distance.Cosine)
+                            .build()
+            ).get();
+            log.info("[QDRANT] Collection '{}' created.", QDRANT_COLLECTION);
         }
 
-        if (exists) return;
-
-        client.createCollectionAsync(
-                QDRANT_COLLECTION,
-                VectorParams.newBuilder()
-                        .setSize(vectorSize)
-                        .setDistance(Distance.Cosine)
-                        .build()
-        ).get();
-
-        // Payload indexes for O(log n) filtered vector searches
-        client.createPayloadIndexAsync(
-                QDRANT_COLLECTION, "tenantId",
-                PayloadSchemaType.Keyword, null, null, null, null
-        ).get();
-
-        client.createPayloadIndexAsync(
-                QDRANT_COLLECTION, "courseId",
-                PayloadSchemaType.Keyword, null, null, null, null
-        ).get();
-
-        client.createPayloadIndexAsync(
-                QDRANT_COLLECTION, "objectKey",
-                PayloadSchemaType.Keyword, null, null, null, null
-        ).get();
-
-        log.info("[QDRANT] Collection '{}' created with tenantId/courseId/objectKey indexes.", QDRANT_COLLECTION);
+        // Payload indexes for fast filtered vector searches. Creating one that exists is a no-op.
+        for (String field : List.of("tenantId", "courseId", "minioKey")) {
+            client.createPayloadIndexAsync(
+                    QDRANT_COLLECTION, field,
+                    PayloadSchemaType.Keyword, null, null, null, null
+            ).get();
+        }
     }
 }

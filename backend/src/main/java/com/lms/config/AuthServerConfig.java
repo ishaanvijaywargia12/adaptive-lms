@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.Authentication;
@@ -41,7 +42,12 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -69,9 +75,6 @@ public class AuthServerConfig {
     @Value("${app.base-url:http://localhost:8080}")
     private String appBaseUrl;
 
-    @Value("${cors.allowed-origins:http://localhost:5173}")
-    private String corsAllowedOrigins;
-
     // ─── Auth Server Security Filter Chain (highest priority) ─────────────────
 
     @Bean
@@ -83,6 +86,10 @@ public class AuthServerConfig {
                 .oidc(Customizer.withDefaults()); // Enable OIDC UserInfo endpoint
 
         http
+                // /userinfo is called with the access token, so this chain must be able to read a JWT
+                .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
+                // The SPA calls /oauth2/token from the browser, from its own origin
+                .cors(Customizer.withDefaults())
                 // Redirect to login when unauthenticated at /oauth2/authorize
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/login")));
@@ -94,9 +101,6 @@ public class AuthServerConfig {
 
     @Bean
     public RegisteredClientRepository registeredClientRepository(JdbcTemplate jdbcTemplate) {
-        // Build redirect URIs: GitHub Pages + localhost dev
-        List<String> origins = List.of(corsAllowedOrigins.split(","));
-
         RegisteredClient.Builder builder = RegisteredClient.withId(UUID.randomUUID().toString())
                 .clientId("lms-frontend")
                 .clientAuthenticationMethod(ClientAuthenticationMethod.NONE) // public client (PKCE)
@@ -116,26 +120,40 @@ public class AuthServerConfig {
                         .reuseRefreshTokens(false)
                         .build());
 
-        // Explicit redirect URIs
-        builder.redirectUri("https://ishaanvijaywargia12.github.io/adaptive-lms/callback");
-        builder.redirectUri("https://ishaanvijaywargia12.github.io/adaptive-lms/silent-check-sso.html");
-        
-        // Dev fallbacks
-        builder.redirectUri("http://localhost:5173/callback");
-        builder.redirectUri("http://localhost:5173/silent-check-sso.html");
-        builder.redirectUri("http://localhost:3000/callback");
+        frontendBaseUrls().forEach(base -> {
+            builder.redirectUri(base + "/callback");
+            builder.redirectUri(base + "/silent-check-sso.html");
+            builder.postLogoutRedirectUri(base + "/");
+        });
 
         RegisteredClient client = builder.build();
-        
+
         JdbcRegisteredClientRepository repository = new JdbcRegisteredClientRepository(jdbcTemplate);
-        if (repository.findByClientId(client.getClientId()) == null) {
+        RegisteredClient existing = repository.findByClientId(client.getClientId());
+        if (existing == null) {
             log.info("[AUTH] Registered OAuth2 client '{}' with {} redirect URIs into DB",
                     client.getClientId(), client.getRedirectUris().size());
             repository.save(client);
         } else {
-            log.info("[AUTH] OAuth2 client '{}' already exists in DB", client.getClientId());
+            // The row outlives deployments, so config changes have to be applied to it
+            repository.save(RegisteredClient.from(existing)
+                    .redirectUris(uris -> { uris.clear(); uris.addAll(client.getRedirectUris()); })
+                    .postLogoutRedirectUris(uris -> { uris.clear(); uris.addAll(client.getPostLogoutRedirectUris()); })
+                    .build());
+            log.info("[AUTH] OAuth2 client '{}' updated with {} redirect URIs",
+                    client.getClientId(), client.getRedirectUris().size());
         }
         return repository;
+    }
+
+    /** Every place the SPA is served from: deployed Pages, local dev, and this server's own origin. */
+    private Set<String> frontendBaseUrls() {
+        Set<String> bases = new LinkedHashSet<>(List.of(
+                "https://ishaanvijaywargia12.github.io/adaptive-lms",
+                "http://localhost:5173",
+                "http://localhost:3000"));
+        bases.add(appBaseUrl.replaceAll("/$", ""));
+        return bases;
     }
 
     @Bean
@@ -164,15 +182,25 @@ public class AuthServerConfig {
                     var userDetails = (com.lms.security.DemoUserPrincipal)
                             userDetailsService.loadUserByUsername(username);
 
+                    // Plain ArrayList and HashMap: these claims are stored as JSON with the
+                    // authorization, and immutable List.of/Map.of types are not on the
+                    // allowlist for reading them back, which breaks /userinfo.
+                    List<String> roles = new ArrayList<>(List.of(userDetails.getRole().name()));
+                    Map<String, Object> realmAccess = new HashMap<>();
+                    realmAccess.put("roles", roles);
+
                     context.getClaims()
                             .claim("email", userDetails.getEmail())
                             .claim("given_name", userDetails.getFirstName())
                             .claim("family_name", userDetails.getLastName())
-                            .claim("roles", List.of(userDetails.getRole().name()))
-                            // realm_access.roles for backward compatibility with CurrentUserService
-                            .claim("realm_access", java.util.Map.of(
-                                    "roles", List.of(userDetails.getRole().name())
-                            ));
+                            // Binds the token to the user's tenant. JwtAuthenticationConverter
+                            // lets this override the client-supplied X-Tenant-ID header.
+                            .claim("tenant_id", userDetails.getTenantSchema())
+                            // sub is the email; the SPA needs the id its API responses refer to
+                            .claim("user_id", userDetails.getUserId().toString())
+                            .claim("roles", roles)
+                            // realm_access.roles is what JwtAuthenticationConverter reads
+                            .claim("realm_access", realmAccess);
                 } catch (Exception e) {
                     log.debug("[AUTH] Could not enrich JWT claims for {}: {}", username, e.getMessage());
                 }
@@ -207,6 +235,24 @@ public class AuthServerConfig {
         return AuthorizationServerSettings.builder()
                 .issuer(appBaseUrl)
                 .build();
+    }
+
+    // ─── Login ────────────────────────────────────────────────────────────────
+
+    /**
+     * Keeps the principal a plain username. JdbcOAuth2AuthorizationService stores the signed-in
+     * user as JSON and refuses to read back classes outside its allowlist, so a custom
+     * UserDetails principal makes the token exchange fail with a 500. jwtCustomizer reloads
+     * the user's details by name anyway.
+     */
+    @Bean
+    public DaoAuthenticationProvider authenticationProvider(
+            DemoUserDetailsService userDetailsService, PasswordEncoder passwordEncoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
+        provider.setUserDetailsService(userDetailsService);
+        provider.setPasswordEncoder(passwordEncoder);
+        provider.setForcePrincipalAsString(true);
+        return provider;
     }
 
     // ─── Password Encoder (BCrypt) ────────────────────────────────────────────

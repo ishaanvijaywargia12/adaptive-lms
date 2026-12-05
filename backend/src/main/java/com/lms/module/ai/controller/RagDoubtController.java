@@ -8,7 +8,17 @@ import com.lms.module.ai.dto.DoubtSubmissionRequest;
 import com.lms.module.ai.dto.DoubtSubmissionResponse;
 import com.lms.module.ai.dto.StructuredDoubtAnswer;
 import com.lms.module.ai.entity.DoubtSession;
+import com.lms.module.ai.entity.DoubtStatus;
+import com.lms.module.ai.entity.RagDocument;
 import com.lms.module.ai.repository.DoubtSessionRepository;
+import com.lms.module.ai.repository.RagDocumentRepository;
+import com.lms.module.lesson.repository.LessonRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.security.access.prepost.PreAuthorize;
+import com.lms.common.exception.BusinessLogicException;
+import com.lms.common.exception.ResourceNotFoundException;
+import com.lms.module.course.repository.CourseRepository;
 import com.lms.module.ai.service.RagCacheService;
 import com.lms.tenant.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -55,6 +65,10 @@ public class RagDoubtController {
     private final KafkaProducerService kafkaProducerService;
     private final RagCacheService ragCacheService;
     private final DoubtSessionRepository doubtSessionRepository;
+    private final RagDocumentRepository ragDocumentRepository;
+    private final LessonRepository lessonRepository;
+    private final CourseRepository courseRepository;
+    private final ObjectMapper objectMapper;
 
     // ─── Doubt Submission ─────────────────────────────────────────────────────
 
@@ -70,7 +84,7 @@ public class RagDoubtController {
      * </ol>
      *
      * @param request   Validated request body with courseId + question
-     * @param jwt       Keycloak JWT carrying student's sub (UUID)
+     * @param jwt       JWT identifying the student
      * @return 200 with {@link StructuredDoubtAnswer} (cache hit) or
      *         202 with {@link DoubtSubmissionResponse} (async, cache miss)
      */
@@ -85,11 +99,17 @@ public class RagDoubtController {
 
         log.info("[RAG-CTRL] Doubt submitted by studentId={} courseId={}", studentId, request.courseId());
 
+        if (!courseRepository.existsById(request.courseId())) {
+            throw new ResourceNotFoundException("Course", request.courseId().toString());
+        }
+
         // 1. Cache check — synchronous fast path
         Optional<StructuredDoubtAnswer> cached =
                 ragCacheService.get(tenantId, request.courseId(), request.question());
         if (cached.isPresent()) {
             log.debug("[RAG-CTRL] Cache HIT for studentId={}", studentId);
+            // Recorded as a session too, so the answer shows up in this student's history
+            saveCacheHitSession(studentId, request, cached.get());
             return ResponseEntity.ok(ApiResponse.success(cached.get()));
         }
 
@@ -130,8 +150,12 @@ public class RagDoubtController {
      */
     @GetMapping("/doubts/{sessionId}")
     @Operation(summary = "Poll the status and answer of a doubt session")
-    public ResponseEntity<ApiResponse<DoubtSession>> getDoubtStatus(@PathVariable UUID sessionId) {
+    public ResponseEntity<ApiResponse<DoubtSession>> getDoubtStatus(
+            @PathVariable UUID sessionId,
+            @AuthenticationPrincipal Jwt jwt) {
+        UUID studentId = currentUserService.resolveOrProvision(jwt).getId();
         return doubtSessionRepository.findById(sessionId)
+                .filter(session -> session.getStudentId().equals(studentId))
                 .map(session -> ResponseEntity.ok(ApiResponse.success(session)))
                 .orElse(ResponseEntity.notFound().build());
     }
@@ -165,6 +189,7 @@ public class RagDoubtController {
      * @return 202 Accepted
      */
     @PostMapping("/materials/{courseId}/ingest")
+    @PreAuthorize("hasRole('INSTRUCTOR') or hasRole('ADMIN')")
     @Operation(summary = "Trigger RAG indexing for an already-uploaded PDF material")
     public ResponseEntity<String> triggerIngestion(
             @PathVariable UUID courseId,
@@ -173,6 +198,11 @@ public class RagDoubtController {
             @AuthenticationPrincipal Jwt jwt) {
 
         String tenantId = TenantContext.getCurrentTenant();
+
+        // The content bucket is shared by all tenants, so only index a key this tenant owns
+        if (!lessonRepository.existsByContentUrl(minioKey)) {
+            throw new BusinessLogicException("No lesson in this tenant has that object key");
+        }
 
         log.info("[RAG-CTRL] Ingestion triggered by instructorId={} courseId={} key={}",
                 jwt.getSubject(), courseId, minioKey);
@@ -190,5 +220,34 @@ public class RagDoubtController {
 
         return ResponseEntity.accepted()
                 .body("Document ingestion started. Chunks will be indexed into Qdrant asynchronously.");
+    }
+
+    @GetMapping("/materials/{courseId}")
+    @PreAuthorize("hasRole('INSTRUCTOR') or hasRole('ADMIN')")
+    @Operation(summary = "List a course's documents and their indexing status")
+    public ResponseEntity<ApiResponse<List<RagDocument>>> listMaterials(@PathVariable UUID courseId) {
+        return ResponseEntity.ok(ApiResponse.success(ragDocumentRepository.findByCourseId(courseId)));
+    }
+
+    private void saveCacheHitSession(UUID studentId, DoubtSubmissionRequest request, StructuredDoubtAnswer answer) {
+        String sourcesJson = null;
+        if (answer.getSourceChunks() != null) {
+            try {
+                sourcesJson = objectMapper.writeValueAsString(answer.getSourceChunks().stream()
+                        .map(text -> java.util.Map.of("text", text))
+                        .toList());
+            } catch (JsonProcessingException e) {
+                log.warn("[RAG-CTRL] Could not serialize cached sources: {}", e.getMessage());
+            }
+        }
+        doubtSessionRepository.save(DoubtSession.builder()
+                .studentId(studentId)
+                .courseId(request.courseId())
+                .questionText(request.question())
+                .answerText(answer.getAnswer())
+                .sourcesJson(sourcesJson)
+                .status(DoubtStatus.RESOLVED)
+                .resolvedAt(LocalDateTime.now())
+                .build());
     }
 }

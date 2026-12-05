@@ -128,7 +128,7 @@ export default function Quiz() {
         <div className="card text-center py-12">
           <Star className="w-16 h-16 text-amber-400 mx-auto mb-4" />
           <h1 className="text-3xl font-bold text-white mb-2">{quiz.title}</h1>
-          <p className="text-slate-400 mb-8">Passing Score: {quiz.passingScore}% • Max Attempts: {quiz.maxAttempts}</p>
+          <p className="text-slate-400 mb-8">Passing Score: {quiz.passingScore}% • Max Attempts: {quiz.maxAttempts > 0 ? quiz.maxAttempts : "Unlimited"}</p>
           <button 
             onClick={handleStart}
             disabled={startQuizMutation.isPending}

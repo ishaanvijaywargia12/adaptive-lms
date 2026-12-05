@@ -15,7 +15,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.Tika;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -51,19 +50,28 @@ public class DocumentIngestionService {
     private final EmbeddingModel embeddingModel;
     private final QdrantVectorRepository qdrantVectorRepository;
     private final RagDocumentRepository ragDocumentRepository;
+    private final RagCacheService ragCacheService;
 
     private static final Tika TIKA = new Tika();
+
+    static {
+        // Tika silently truncates extracted text at 100,000 characters by default,
+        // which would drop everything after roughly the first 40 pages of a PDF.
+        TIKA.setMaxStringLength(-1);
+    }
 
     // ─── Public API ───────────────────────────────────────────────────────────
 
     /**
      * Processes the document referenced by {@code event.minioKey} and ingests all
      * chunks into Qdrant under the event's tenantId + courseId namespace.
+     *
+     * <p>Deliberately not {@code @Transactional}: embedding a long PDF takes minutes, which
+     * would hold a database connection throughout and hide the INDEXING status until the end.
+     * Each {@code save} commits on its own. The caller sets the tenant.
      */
-    @Transactional
     public void ingest(RagDocumentIngestionEvent event) {
         String tenantId = event.getTenantId();
-        TenantContext.setCurrentTenant(tenantId);
 
         RagDocument ragDoc = ragDocumentRepository.findByCourseIdAndObjectKey(event.getCourseId(), event.getMinioKey())
                 .orElseGet(() -> RagDocument.builder()
@@ -124,6 +132,9 @@ public class DocumentIngestionService {
             ragDoc.setIndexedAt(LocalDateTime.now());
             ragDocumentRepository.save(ragDoc);
 
+            // Answers cached before this document existed may now be incomplete or wrong
+            ragCacheService.evictByCourse(tenantId, event.getCourseId());
+
             log.info("[INGEST] Successfully indexed {}/{} chunks for courseId={} key={}",
                     upserted, chunks.size(), event.getCourseId(), event.getMinioKey());
 
@@ -154,16 +165,30 @@ public class DocumentIngestionService {
     }
 
     private List<String> chunkText(String text) {
+        return chunkText(text, chunkSize, chunkOverlap);
+    }
+
+    /**
+     * Sliding-window chunker: each chunk is at most {@code size} characters, overlaps the
+     * previous one by {@code overlap}, and ends on a space where possible so words stay whole.
+     */
+    static List<String> chunkText(String text, int size, int overlap) {
+        if (overlap >= size) {
+            throw new IllegalArgumentException("chunk-overlap must be smaller than chunk-size");
+        }
         List<String> chunks = new ArrayList<>();
         int start = 0;
         while (start < text.length()) {
-            int end = Math.min(start + chunkSize, text.length());
+            int end = Math.min(start + size, text.length());
             if (end < text.length() && !Character.isWhitespace(text.charAt(end))) {
                 int lastSpace = text.lastIndexOf(' ', end);
                 if (lastSpace > start) end = lastSpace;
             }
-            chunks.add(text.substring(start, end).strip());
-            start += (chunkSize - chunkOverlap);
+            String chunk = text.substring(start, end).strip();
+            if (!chunk.isEmpty()) chunks.add(chunk);
+            if (end == text.length()) break;
+            // Always advance, even if a short word-boundary chunk is smaller than the overlap
+            start = Math.max(end - overlap, start + 1);
         }
         return chunks;
     }

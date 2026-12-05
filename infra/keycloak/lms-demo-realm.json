@@ -2,7 +2,7 @@
   "realm": "lms-demo",
   "enabled": true,
   "displayName": "LMS Demo",
-  "displayNameHtml": "<b>Adaptive LMS</b> Demo",
+  "displayNameHtml": "<b>Socrates</b> Demo",
   "sslRequired": "none",
   "registrationAllowed": true,
   "loginWithEmailAllowed": true,
