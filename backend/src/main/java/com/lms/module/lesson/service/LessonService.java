@@ -3,11 +3,9 @@ package com.lms.module.lesson.service;
 import com.lms.common.exception.ResourceNotFoundException;
 import com.lms.common.service.MinioStorageService;
 import com.lms.common.exception.BusinessLogicException;
-import com.lms.kafka.event.RagDocumentIngestionEvent;
-import com.lms.kafka.producer.KafkaProducerService;
+import com.lms.module.ai.service.RagIngestionRequestService;
 import com.lms.module.lesson.entity.Lesson;
 import com.lms.module.module.repository.CourseModuleRepository;
-import com.lms.tenant.TenantContext;
 import com.lms.module.lesson.repository.LessonRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,7 +13,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -28,7 +25,7 @@ public class LessonService {
     private final LessonRepository lessonRepository;
     private final MinioStorageService minioStorageService;
     private final CourseModuleRepository moduleRepository;
-    private final KafkaProducerService kafkaProducer;
+    private final RagIngestionRequestService ragIngestion;
 
     @Transactional
     public Lesson createLesson(UUID moduleId, CreateLessonRequest request) {
@@ -78,15 +75,7 @@ public class LessonService {
     private void requestRagIngestion(Lesson lesson, String objectKey) {
         UUID courseId = moduleRepository.findCourseIdByModuleId(lesson.getModuleId())
                 .orElseThrow(() -> new ResourceNotFoundException("Course for lesson " + lesson.getId()));
-        kafkaProducer.publishDocumentIngestionEvent(RagDocumentIngestionEvent.builder()
-                .eventId(UUID.randomUUID().toString())
-                .tenantId(TenantContext.getCurrentTenant())
-                .occurredAt(LocalDateTime.now())
-                .courseId(courseId)
-                .minioKey(objectKey)
-                .originalFilename(Path.of(objectKey).getFileName().toString())
-                .build());
-        log.info("[RAG] Ingestion requested for lesson {} key={}", lesson.getId(), objectKey);
+        ragIngestion.requestIngestion(courseId, objectKey, Path.of(objectKey).getFileName().toString());
     }
 
     /**

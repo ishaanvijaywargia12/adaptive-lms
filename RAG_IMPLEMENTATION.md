@@ -31,17 +31,18 @@ Instructor uploads a PDF lesson in the Course Builder
   │  PUT  <presigned url>                     → browser sends the file straight to MinIO
   │  POST /api/lessons/{id}/confirm-upload    → LessonService.requestRagIngestion()
   ▼
-Kafka topic lms.rag.document.ingestion.requested (key: courseId)
+rag_documents row = UPLOADED (queued); Kafka topic lms.rag.document.ingestion.requested (key: courseId)
   ▼
-RagIngestionConsumer → DocumentIngestionService.ingest()
-  1. status = INDEXING (rag_documents row)
-  2. download bytes from MinIO
-  3. Tika extracts text (no length limit; Tika's default silently stops at 100,000 characters)
-  4. chunkText(): 1000-character sliding window, 200 overlap, ends chunks on a space
-  5. delete old vectors for this file, so re-uploading does not leave stale chunks
-  6. embed each chunk and upsert to Qdrant with payload
+ingestion-service (separate deployable, see docs/ingestion-service.md)
+  1. download bytes from MinIO
+  2. Tika extracts text (no length limit; Tika's default silently stops at 100,000 characters)
+  3. TextChunker: 1000-character sliding window, 200 overlap, ends chunks on a space
+  4. embed all chunks and upsert to Qdrant in batches of 64 with payload
      { tenantId, courseId, minioKey, chunkIndex, text }
-  7. status = INDEXED, then evict this course's cached answers
+  5. delete this file's points past the new last chunk, so a shorter re-upload leaves no stale chunks
+  6. publish lms.rag.document.indexed (INDEXED or FAILED)
+  ▼
+backend RagDocumentIndexedConsumer: status = INDEXED/FAILED, then evict this course's cached answers
 ```
 
 Point ids are `UUID.nameUUIDFromBytes(tenantId|courseId|minioKey|chunkIndex)`, so re-indexing the same
@@ -90,7 +91,8 @@ Redis problems count as a miss and never fail the request.
 | Topic | Partitions | Purpose |
 |---|---|---|
 | `lms.rag.document.ingestion.requested` | 3 | Ingestion trigger |
-| `lms.rag.document.ingestion.dlq` | 1 | Ingestion events whose handler threw |
+| `lms.rag.document.indexed` | 3 | Ingestion outcome, from the ingestion-service back to the backend |
+| `lms.rag.document.ingestion.dlq` | 1 | Requests the ingestion-service gave up on, after retries for transient errors |
 | `lms.rag.doubt.submitted` | 6 | Doubt trigger |
 | `lms.rag.doubt.dlq` | 1 | Doubt events whose handler threw |
 

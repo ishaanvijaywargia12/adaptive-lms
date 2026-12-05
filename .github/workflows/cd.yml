@@ -6,6 +6,7 @@ on:
     paths:
       - "frontend/**"
       - "backend/**"
+      - "ingestion-service/**"
       - "infra/**"
       - ".github/workflows/cd.yml"
 
@@ -63,6 +64,48 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           # Builds for both x86 cloud servers and ARM (Raspberry Pi / Oracle ARM free tier)
+          platforms: linux/amd64,linux/arm64
+
+  # ─── Build + Push Ingestion Service Image ───────────────────────────────────
+  build-ingestion-service:
+    name: Build & Push Ingestion Service Image
+    runs-on: ubuntu-latest
+    needs: [ci-gate]
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata (tags + labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/socrates-ingestion-service
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=latest
+
+      - name: Set up Docker Buildx (for multi-arch builds)
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push ingestion service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./ingestion-service
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=ingestion
+          cache-to: type=gha,mode=max,scope=ingestion
           platforms: linux/amd64,linux/arm64
 
   # ─── Build + Push Frontend Image ────────────────────────────────────────────

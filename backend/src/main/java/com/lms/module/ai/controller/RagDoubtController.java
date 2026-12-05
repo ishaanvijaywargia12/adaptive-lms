@@ -1,7 +1,6 @@
 package com.lms.module.ai.controller;
 
 import com.lms.common.response.ApiResponse;
-import com.lms.kafka.event.RagDocumentIngestionEvent;
 import com.lms.kafka.event.RagDoubtSubmittedEvent;
 import com.lms.kafka.producer.KafkaProducerService;
 import com.lms.module.ai.dto.DoubtSubmissionRequest;
@@ -20,6 +19,7 @@ import com.lms.common.exception.BusinessLogicException;
 import com.lms.common.exception.ResourceNotFoundException;
 import com.lms.module.course.repository.CourseRepository;
 import com.lms.module.ai.service.RagCacheService;
+import com.lms.module.ai.service.RagIngestionRequestService;
 import com.lms.tenant.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -69,6 +69,7 @@ public class RagDoubtController {
     private final LessonRepository lessonRepository;
     private final CourseRepository courseRepository;
     private final ObjectMapper objectMapper;
+    private final RagIngestionRequestService ragIngestionRequestService;
 
     // ─── Doubt Submission ─────────────────────────────────────────────────────
 
@@ -181,7 +182,7 @@ public class RagDoubtController {
      * <p>The PDF must already be stored in MinIO. This endpoint simply publishes
      * the {@code lms.rag.document.ingestion.requested} Kafka event; all heavy lifting
      * (Tika extraction, chunking, embedding, Qdrant upsert) happens asynchronously
-     * in {@code RagIngestionConsumer}.
+     * in the separate ingestion-service.
      *
      * @param courseId  Course the material belongs to
      * @param minioKey  MinIO object key of the already-uploaded PDF
@@ -197,8 +198,6 @@ public class RagDoubtController {
             @RequestParam(defaultValue = "document.pdf") String filename,
             @AuthenticationPrincipal Jwt jwt) {
 
-        String tenantId = TenantContext.getCurrentTenant();
-
         // The content bucket is shared by all tenants, so only index a key this tenant owns
         if (!lessonRepository.existsByContentUrl(minioKey)) {
             throw new BusinessLogicException("No lesson in this tenant has that object key");
@@ -207,16 +206,7 @@ public class RagDoubtController {
         log.info("[RAG-CTRL] Ingestion triggered by instructorId={} courseId={} key={}",
                 jwt.getSubject(), courseId, minioKey);
 
-        kafkaProducerService.publishDocumentIngestionEvent(
-                RagDocumentIngestionEvent.builder()
-                        .eventId(UUID.randomUUID().toString())
-                        .tenantId(tenantId)
-                        .occurredAt(LocalDateTime.now())
-                        .courseId(courseId)
-                        .minioKey(minioKey)
-                        .originalFilename(filename)
-                        .build()
-        );
+        ragIngestionRequestService.requestIngestion(courseId, minioKey, filename);
 
         return ResponseEntity.accepted()
                 .body("Document ingestion started. Chunks will be indexed into Qdrant asynchronously.");

@@ -6,15 +6,10 @@ import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2.AllMiniLmL6V2EmbeddingModel;
 import io.qdrant.client.QdrantClient;
 import io.qdrant.client.QdrantGrpcClient;
-import io.qdrant.client.grpc.Collections.Distance;
-import io.qdrant.client.grpc.Collections.PayloadSchemaType;
-import io.qdrant.client.grpc.Collections.VectorParams;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-
-import java.util.List;
 
 /**
  * RAG (Retrieval-Augmented Generation) configuration.
@@ -23,7 +18,7 @@ import java.util.List;
  * <ul>
  *   <li>{@link EmbeddingModel} — Local AllMiniLmL6V2 (384-dimensional output)</li>
  *   <li>{@link ChatLanguageModel} — Google Gemini, model set by {@code gemini.model}</li>
- *   <li>{@link QdrantClient} — gRPC client; auto-creates collection + payload indexes</li>
+ *   <li>{@link QdrantClient} — gRPC client used for searches only</li>
  * </ul>
  *
  * <p>Supports both local Qdrant (plain TCP) and Qdrant Cloud (TLS + API key).
@@ -115,8 +110,7 @@ public class RagConfig {
      *   <li>Local: plain TCP, no auth</li>
      *   <li>Qdrant Cloud: TLS enabled, API key in metadata</li>
      * </ul>
-     * On startup, ensures the collection exists and has keyword payload indexes
-     * on {@code tenantId} and {@code courseId} for efficient filtered searches.
+     * The collection and its payload indexes are created by the ingestion-service, its only writer.
      */
     @Bean
     public QdrantClient qdrantClient() throws Exception {
@@ -137,54 +131,6 @@ public class RagConfig {
             grpcBuilder.withApiKey(qdrantApiKey);
         }
 
-        QdrantClient client = new QdrantClient(grpcBuilder.build());
-
-        try {
-            ensureCollectionExists(client);
-        } catch (Exception e) {
-            log.error("[QDRANT] Collection initialization failed: {}. RAG will be degraded.", e.getMessage());
-            // Don't crash startup — return the client anyway
-        }
-        return client;
-    }
-
-    // ─── Private helpers ──────────────────────────────────────────────────────
-
-    private void ensureCollectionExists(QdrantClient client) throws Exception {
-        boolean exists = client.collectionExistsAsync(QDRANT_COLLECTION).get();
-        if (exists) {
-            var info = client.getCollectionInfoAsync(QDRANT_COLLECTION).get();
-            long existingSize = info.getConfig().getParams().getVectorsConfig().getParams().getSize();
-            if (existingSize != vectorSize) {
-                // A collection's dimension is fixed at creation, e.g. 1536 from an old OpenAI model.
-                // Every upsert would be rejected, so replace it if there is nothing to lose.
-                if (info.getPointsCount() > 0) {
-                    throw new IllegalStateException("Collection " + QDRANT_COLLECTION + " holds " + info.getPointsCount()
-                            + " " + existingSize + "-dim vectors but the embedding model produces " + vectorSize
-                            + ". Delete the collection and re-ingest the documents.");
-                }
-                log.warn("[QDRANT] Replacing empty {}-dim collection with {} dims.", existingSize, vectorSize);
-                client.deleteCollectionAsync(QDRANT_COLLECTION).get();
-                exists = false;
-            }
-        }
-        if (!exists) {
-            client.createCollectionAsync(
-                    QDRANT_COLLECTION,
-                    VectorParams.newBuilder()
-                            .setSize(vectorSize)
-                            .setDistance(Distance.Cosine)
-                            .build()
-            ).get();
-            log.info("[QDRANT] Collection '{}' created.", QDRANT_COLLECTION);
-        }
-
-        // Payload indexes for fast filtered vector searches. Creating one that exists is a no-op.
-        for (String field : List.of("tenantId", "courseId", "minioKey")) {
-            client.createPayloadIndexAsync(
-                    QDRANT_COLLECTION, field,
-                    PayloadSchemaType.Keyword, null, null, null, null
-            ).get();
-        }
+        return new QdrantClient(grpcBuilder.build());
     }
 }

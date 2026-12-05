@@ -239,6 +239,43 @@ services:
     networks:
       - lms-network
 
+  # ─── Ingestion Service (Spring Boot) ──────────────────────────────────────────
+  # Consumes lms.rag.document.ingestion.requested, embeds the PDF into Qdrant and
+  # publishes lms.rag.document.indexed. Deliberately not a dependency of the backend:
+  # while it is down, uploads wait in Kafka. See docs/ingestion-service.md.
+  ingestion-service:
+    build:
+      context: ../ingestion-service
+      dockerfile: Dockerfile
+    container_name: lms-ingestion-service
+    restart: unless-stopped
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      MINIO_URL: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6334
+    ports:
+      - "127.0.0.1:8081:8081"  # Health and readiness only
+    depends_on:
+      kafka:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8081/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    networks:
+      - lms-network
+
   # ─── Frontend (React) ─────────────────────────────────────────────────────────
   frontend:
     build:
@@ -308,6 +345,7 @@ services:
       kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic lms.notification.send --partitions 3 --replication-factor 1
       kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic lms.rag.document.ingestion.requested --partitions 3 --replication-factor 1
       kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic lms.rag.document.ingestion.dlq --partitions 1 --replication-factor 1
+      kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic lms.rag.document.indexed --partitions 3 --replication-factor 1
       kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic lms.rag.doubt.submitted --partitions 6 --replication-factor 1
       kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic lms.rag.doubt.dlq --partitions 1 --replication-factor 1
       echo 'Kafka topics created successfully!'

@@ -72,3 +72,24 @@ jobs:
 
       - name: Compose file parses
         run: docker compose -f ../infra/docker-compose.yml config --quiet
+
+  # ─── Ingestion service: unit + Testcontainers (Kafka, Qdrant, MinIO) ─────────
+  ingestion-service:
+    name: Ingestion service (Spring Boot + Maven)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ingestion-service
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+          cache: "maven"
+
+      - name: Compile & run tests
+        run: mvn -B clean test -q

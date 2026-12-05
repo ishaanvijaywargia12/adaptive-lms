@@ -52,11 +52,16 @@ Port 80 taken? Set `LMS_HTTP_PORT=8088` and `APP_BASE_URL=http://localhost:8088`
 ```
 Browser ── nginx ──┬── React SPA
                    └── Spring Boot ──┬── PostgreSQL   one schema per tenant, Flyway
-                                     ├── Redis        answer cache, leaderboards, rate limits
+                       backend       ├── Redis        answer cache, leaderboards, rate limits
                                      ├── Kafka        event-driven workflows
-                                     ├── Qdrant       RAG vectors
+                                     ├── Qdrant       RAG vectors (search)
                                      └── MinIO        PDFs, videos, certificates
+                                           │
+                       Kafka ─── ingestion-service ──┴── MinIO → chunk → embed → Qdrant (write)
 ```
+
+PDF ingestion runs in its own Spring Boot service, `ingestion-service/`, connected to the backend only
+through Kafka events. [docs/ingestion-service.md](docs/ingestion-service.md) explains the split.
 
 | Layer | Technology |
 |---|---|
@@ -65,7 +70,7 @@ Browser ── nginx ──┬── React SPA
 | Auth | Spring Authorization Server: OAuth2/OIDC with PKCE, hosted inside the backend |
 | Database | PostgreSQL 15, schema-per-tenant, 27 JPA entities, Flyway |
 | Cache | Redis 7 |
-| Messaging | Apache Kafka (KRaft mode), 17 topics. In-process `sync` mode for hosting without a broker |
+| Messaging | Apache Kafka (KRaft mode), 18 topics. In-process `sync` mode for hosting without a broker |
 | Vector DB | Qdrant 1.9 |
 | AI | LangChain4j: local all-MiniLM-L6-v2 embeddings (384 dims) and Google Gemini |
 | Storage | MinIO (S3-compatible) |
@@ -102,11 +107,13 @@ Run just the infrastructure in Docker and the backend and frontend from source:
 ```bash
 cd infra && docker compose up -d postgres redis kafka kafka-init qdrant minio minio-init mailhog
 cd backend && mvn spring-boot:run            # Java 17+, Maven 3.9
+cd ingestion-service && mvn spring-boot:run  # indexes uploaded PDFs, port 8081
 cd frontend && npm install && npm run dev    # http://localhost:5173
 ```
 
 ```bash
 cd backend && mvn test            # unit and integration tests; integration tests need Docker running
+cd ingestion-service && mvn test  # unit tests plus Testcontainers (Kafka, Qdrant, MinIO)
 cd frontend && npx tsc --noEmit
 ```
 
@@ -140,8 +147,10 @@ backend/src/main/java/com/lms/
   module/      features: course, quiz, ai, certificate, gamification, live, ...
 backend/src/main/resources/db/migration/
   public/      shared tables    tenant/  per-tenant tables
+ingestion-service/  Kafka consumer: PDF → chunks → embeddings → Qdrant
+contracts/     golden JSON for the events between backend and ingestion-service
 frontend/src/  pages, components, lib (API client, auth)
-infra/         docker-compose.yml, nginx, scripts/smoke_test.py
+infra/         docker-compose.yml, nginx, scripts/smoke_test.py, scripts/ingestion_decoupling_check.py
 k8s/           Kubernetes manifests
 render.yaml    Render blueprint
 ```
