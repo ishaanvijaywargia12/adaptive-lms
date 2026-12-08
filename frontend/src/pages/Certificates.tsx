@@ -5,6 +5,8 @@ import { Award, Download, ExternalLink, CheckCircle, Calendar } from "lucide-rea
 import api from "../lib/api";
 import { format } from "date-fns";
 
+const apiOrigin = (import.meta.env.VITE_API_URL || "").replace(/\/api$/, "");
+
 interface Certificate {
   id: string; courseId: string; courseTitle: string; studentName: string; issuedAt: string;
   certificateUrl: string; verificationCode: string; qrCodeUrl?: string;
@@ -89,13 +91,14 @@ export default function Certificates() {
                     href={cert.certificateUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    download="certificate.pdf"
                     className="btn-primary flex items-center gap-2 text-sm py-2"
                   >
                     <Download className="w-4 h-4" /> Download PDF
                   </a>
                 )}
                 <a
-                  href={`/public/verify/${cert.verificationCode}`}
+                  href={`${apiOrigin}/public/verify/${cert.verificationCode}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-secondary flex items-center gap-2 text-sm py-2"

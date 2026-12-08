@@ -1,0 +1,72 @@
+spring:
+  application:
+    name: socrates-ingestion-service
+
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # Value serializer: JSON without type headers, set in ClientConfig
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # A malformed message becomes a DeserializationException the error handler dead-letters,
+      # instead of a poison pill that blocks the partition forever
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      # One document per poll: embedding a long PDF takes minutes, and retries back off in place
+      max-poll-records: 1
+      properties:
+        max.poll.interval.ms: 900000
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        # The backend's __TypeId__ header names its own class; ignore it and read our contract type
+        spring.json.use.type.headers: false
+        spring.json.value.default.type: com.socrates.ingestion.contract.DocumentIngestionRequested
+    listener:
+      ack-mode: record
+
+server:
+  port: ${PORT:8081}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+      group:
+        readiness:
+          include: readinessState,qdrant
+
+ingestion:
+  topics:
+    requested: lms.rag.document.ingestion.requested
+    indexed: lms.rag.document.indexed
+    dead-letter: lms.rag.document.ingestion.dlq
+  chunking:
+    size: ${RAG_CHUNK_SIZE:1000}
+    overlap: ${RAG_CHUNK_OVERLAP:200}
+    upsert-batch-size: 64
+  qdrant:
+    host: ${QDRANT_HOST:localhost}
+    port: ${QDRANT_PORT:6334}
+    api-key: ${QDRANT_API_KEY:}
+    use-tls: ${QDRANT_USE_TLS:false}
+    collection: lms_course_chunks
+    vector-size: 384
+  minio:
+    url: ${MINIO_URL:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    secret-key: ${MINIO_SECRET_KEY:minioadmin123}
+    bucket: ${MINIO_CONTENT_BUCKET:lms-content}
+  retry:
+    max-attempts: ${INGESTION_MAX_ATTEMPTS:4}
+    initial-interval-ms: 2000
+    multiplier: 2.0

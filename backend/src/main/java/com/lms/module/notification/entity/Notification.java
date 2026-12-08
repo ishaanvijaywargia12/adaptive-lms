@@ -26,6 +26,7 @@ public class Notification extends BaseEntity {
     @Column(name = "is_read", nullable = false)
     private boolean read = false;
 
-    @Column(name = "metadata", columnDefinition = "text")
-    private String metadata; // JSON string stored as text
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "metadata", columnDefinition = "jsonb")
+    private String metadata;
 }

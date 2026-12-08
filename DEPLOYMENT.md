@@ -1,4 +1,8 @@
-# 🚀 Deployment Guide — Zero Cost, Full Production
+# 🚀 Socrates Deployment Guide: Kubernetes on a Free VM
+
+> **Status:** this route has not been run against the current code. The manifests were updated for the
+> move away from Keycloak and Elasticsearch but have not been applied to a cluster. The tested setup is
+> Docker Compose, in the [README](README.md).
 
 ## Cost Breakdown (Everything Free)
 
@@ -24,11 +28,11 @@ git branch -M main
 
 # Stage everything (secrets are .gitignored)
 git add .
-git commit -m "feat: initial commit — adaptive LMS"
+git commit -m "feat: initial commit — Socrates"
 
-# Create repo on GitHub (go to github.com → New Repository → adaptive-lms → Private)
+# Create repo on GitHub (go to github.com → New Repository → socrates → Private)
 # Then:
-git remote add origin https://github.com/YOUR_USERNAME/adaptive-lms.git
+git remote add origin https://github.com/YOUR_USERNAME/socrates.git
 git push -u origin main
 ```
 
@@ -40,9 +44,9 @@ In your GitHub repo → **Settings → Secrets and Variables → Actions**, add 
 
 | Secret Name | Value |
 |---|---|
-| `VITE_API_BASE_URL` | `https://your-domain.com/api` |
-| `VITE_KEYCLOAK_URL` | `https://your-domain.com/auth` |
-| `VITE_WS_URL` | `wss://your-domain.com/ws` |
+| `VITE_API_URL` | `https://your-domain.com/api` |
+| `VITE_AUTH_AUTHORITY` | `https://your-domain.com` |
+| `VITE_WS_URL` | `https://your-domain.com/ws` |
 | `SERVER_HOST` | Your Oracle Cloud server IP |
 | `SERVER_USER` | `ubuntu` (default Oracle Cloud user) |
 | `SSH_PRIVATE_KEY` | Your SSH private key (contents of `~/.ssh/id_rsa`) |
@@ -90,8 +94,8 @@ kubectl get nodes
 
 ```bash
 # On your server, clone your repo
-git clone https://github.com/YOUR_USERNAME/adaptive-lms.git ~/adaptive-lms
-cd ~/adaptive-lms
+git clone https://github.com/YOUR_USERNAME/socrates.git ~/socrates
+cd ~/socrates
 
 # Create namespace
 kubectl apply -f k8s/00-namespace.yaml
@@ -107,14 +111,9 @@ kubectl apply -f k8s/03-redis.yaml
 kubectl apply -f k8s/04-kafka.yaml
 kubectl apply -f k8s/05-minio.yaml
 kubectl apply -f k8s/06-ai-infra.yaml
-kubectl apply -f k8s/07-keycloak.yaml
 
 # Wait for all pods to be ready
 kubectl get pods -n lms -w
-
-# Copy Keycloak realm config
-kubectl create configmap keycloak-realm \
-  --from-file=infra/keycloak/ -n lms
 
 # Deploy the app
 kubectl apply -f k8s/08-backend.yaml

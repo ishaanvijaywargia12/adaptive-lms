@@ -40,6 +40,7 @@ public class Submission extends BaseEntity {
     @Column(name = "plagiarism_score", precision = 5, scale = 2)
     private BigDecimal plagiarismScore;
 
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "plagiarism_report", columnDefinition = "jsonb")
     private String plagiarismReport;
 

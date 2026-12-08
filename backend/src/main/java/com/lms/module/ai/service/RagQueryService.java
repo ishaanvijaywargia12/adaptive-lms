@@ -99,7 +99,7 @@ public class RagQueryService {
             String systemPrompt = String.format(SYSTEM_PROMPT_TEMPLATE, contextBuilder);
             String fullPrompt   = systemPrompt + "\nStudent Question: " + event.getQuestionText();
 
-            // Step 5: LLM generation via Gemini Flash
+            // Step 5: LLM generation
             log.debug("[RAG] Calling LLM for sessionId={}", event.getSessionId());
             String rawAnswer = chatLanguageModel.generate(fullPrompt);
 
@@ -124,7 +124,10 @@ public class RagQueryService {
 
         } catch (Exception ex) {
             log.error("[RAG] Pipeline failed for sessionId={}: {}", event.getSessionId(), ex.getMessage(), ex);
-            markSessionFailed(event.getSessionId(), ex.getMessage());
+            // Students see a safe reason; the logged exception above keeps the detail
+            markSessionFailed(event.getSessionId(), ex instanceof IllegalStateException
+                    ? ex.getMessage()
+                    : "The answer could not be generated. Please try again.");
         }
     }
 
@@ -158,6 +161,7 @@ public class RagQueryService {
 
     private void markSessionFailed(UUID sessionId, String error) {
         doubtSessionRepository.findById(sessionId).ifPresent(session -> {
+            session.setResolvedAt(LocalDateTime.now());
             session.setStatus(DoubtStatus.FAILED);
             session.setErrorMessage(error);
             doubtSessionRepository.save(session);

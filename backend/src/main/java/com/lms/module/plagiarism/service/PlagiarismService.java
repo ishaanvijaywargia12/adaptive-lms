@@ -2,6 +2,7 @@ package com.lms.module.plagiarism.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lms.kafka.event.BaseEvent;
+import com.lms.common.service.MinioStorageService;
 import com.lms.module.assignment.entity.Submission;
 import com.lms.module.assignment.SubmissionRepository;
 import com.lms.tenant.TenantContext;
@@ -10,11 +11,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.Tika;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.event.EventListener;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
-import java.net.URL;
 import java.util.*;
 
 @Service
@@ -24,11 +24,17 @@ public class PlagiarismService {
 
     private final SubmissionRepository submissionRepository;
     private final ObjectMapper objectMapper;
+    private final MinioStorageService minioStorageService;
     private final Tika tika = new Tika();
 
+    /**
+     * Not {@code @Transactional}: a transaction opened here would bind its session before
+     * the tenant is set below, and so run against the wrong schema.
+     */
+    @EventListener
     @KafkaListener(topics = "lms.assignment.submitted", groupId = "lms-plagiarism-group", containerFactory = "kafkaListenerContainerFactory")
-    @Transactional
     public void handleSubmission(BaseEvent.AssignmentSubmittedEvent event) {
+        String previousTenant = TenantContext.getCurrentTenant();
         TenantContext.setCurrentTenant(event.tenantId());
         try {
             Submission submission = submissionRepository.findById(event.submissionId()).orElse(null);
@@ -81,7 +87,7 @@ public class PlagiarismService {
             log.error("Failed to process plagiarism check for submission {}: {}", 
                     event.submissionId(), e.getMessage(), e);
         } finally {
-            TenantContext.clear();
+            TenantContext.restore(previousTenant);
         }
     }
 
@@ -92,13 +98,10 @@ public class PlagiarismService {
         }
         
         if (submission.getFileUrl() != null && !submission.getFileUrl().isEmpty()) {
-            try {
-                if (submission.getFileUrl().startsWith("http")) {
-                    try (InputStream is = new URL(submission.getFileUrl()).openStream()) {
-                        String fileText = tika.parseToString(is);
-                        text.append(fileText);
-                    }
-                }
+            // fileUrl holds a MinIO object key in the submissions bucket
+            try (InputStream is = minioStorageService.openObject(
+                    minioStorageService.getSubmissionsBucket(), submission.getFileUrl())) {
+                text.append(tika.parseToString(is));
             } catch (Exception e) {
                 log.warn("Failed to extract text from file {}: {}", submission.getFileUrl(), e.getMessage());
             }

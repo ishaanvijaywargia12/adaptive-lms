@@ -6,7 +6,7 @@ WORKDIR /app
 ARG VITE_API_URL
 ARG VITE_API_BASE_URL
 ARG VITE_TENANT_ID=demo
-ARG VITE_AUTH_AUTHORITY
+ARG VITE_AUTH_AUTHORITY=
 ARG VITE_AUTH_CLIENT_ID=lms-frontend
 ARG VITE_WS_URL
 
@@ -33,7 +33,7 @@ COPY nginx-spa.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD wget --no-verbose --tries=1 --spider http://localhost/ || exit 1
+    CMD wget --no-verbose --tries=1 --spider http://127.0.0.1/ || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]
 

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lms.module.ai.dto.StructuredDoubtAnswer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -20,7 +21,7 @@ import java.util.UUID;
  * <p>
  * <b>Cache key strategy:</b>
  * <pre>
- *   rag:answer:{SHA-256(tenantId + ":" + courseId + ":" + normalizedQuestion)}
+ *   rag:answer:{tenantId}:{courseId}:{SHA-256(normalizedQuestion)}
  * </pre>
  * Normalization strips punctuation and lowercases the question so that
  * "What is polymorphism?" and "what is polymorphism" resolve to the same key,
@@ -38,6 +39,9 @@ public class RagCacheService {
     private final RedisTemplate<String, Object> redisTemplate;
     private final ObjectMapper objectMapper;
 
+    @Value("${rag.cache-ttl-hours:24}")
+    private long cacheTtlHours;
+
     // ─── Public API ───────────────────────────────────────────────────────────
 
     /**
@@ -47,28 +51,34 @@ public class RagCacheService {
      */
     public Optional<StructuredDoubtAnswer> get(String tenantId, UUID courseId, String question) {
         String key = buildCacheKey(tenantId, courseId, question);
-        Object cached = redisTemplate.opsForValue().get(key);
-        if (cached == null) {
-            log.debug("[RAG-CACHE] MISS key={}", key);
-            return Optional.empty();
-        }
         try {
+            Object cached = redisTemplate.opsForValue().get(key);
+            if (cached == null) {
+                log.debug("[RAG-CACHE] MISS key={}", key);
+                return Optional.empty();
+            }
             StructuredDoubtAnswer answer = objectMapper.convertValue(cached, StructuredDoubtAnswer.class);
             log.debug("[RAG-CACHE] HIT key={}", key);
             return Optional.of(answer);
         } catch (Exception e) {
-            log.warn("[RAG-CACHE] Deserialization failed for key={}: {}", key, e.getMessage());
+            // A cache must never fail the request: treat any Redis or decode problem as a miss.
+            log.warn("[RAG-CACHE] Read failed for key={}: {}", key, e.getMessage());
             return Optional.empty();
         }
     }
 
     /**
-     * Stores an answer in Redis with a 24-hour TTL.
+     * Stores an answer in Redis with the configured TTL ({@code rag.cache-ttl-hours}).
+     * A failed write only costs a future cache hit, so it must not lose the answer itself.
      */
     public void put(String tenantId, UUID courseId, String question, StructuredDoubtAnswer answer) {
         String key = buildCacheKey(tenantId, courseId, question);
-        redisTemplate.opsForValue().set(key, answer, Duration.ofHours(24));
-        log.debug("[RAG-CACHE] PUT key={}", key);
+        try {
+            redisTemplate.opsForValue().set(key, answer, Duration.ofHours(cacheTtlHours));
+            log.debug("[RAG-CACHE] PUT key={}", key);
+        } catch (Exception e) {
+            log.warn("[RAG-CACHE] Write failed for key={}: {}", key, e.getMessage());
+        }
     }
 
     /**
@@ -91,9 +101,7 @@ public class RagCacheService {
      * SHA-256 keeps the Redis key short regardless of question length.
      */
     private String buildCacheKey(String tenantId, UUID courseId, String question) {
-        String normalized = normalizeQuestion(question);
-        String raw = tenantId + ":" + courseId.toString() + ":" + normalized;
-        return KEY_PREFIX + sha256Hex(raw);
+        return KEY_PREFIX + tenantId + ":" + courseId + ":" + sha256Hex(normalizeQuestion(question));
     }
 
     /**

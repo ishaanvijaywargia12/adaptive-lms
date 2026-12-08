@@ -42,6 +42,7 @@ public class DemoUserDetailsService implements UserDetailsService {
         // Search across all active tenants for this email
         for (var tenant : tenantRepository.findAll()) {
             if (!tenant.isActive()) continue;
+            String previousTenant = TenantContext.getCurrentTenant();
             TenantContext.setCurrentTenant(tenant.getSchemaName());
             try {
                     var optUser = userRepository.findByEmail(username);
@@ -59,11 +60,13 @@ public class DemoUserDetailsService implements UserDetailsService {
                             user.getFirstName(),
                             user.getLastName(),
                             user.getRole(),
-                            user.isActive()
+                            user.isActive(),
+                            tenant.getSchemaName(),
+                            user.getId()
                     );
                 }
             } finally {
-                TenantContext.clear();
+                TenantContext.restore(previousTenant);
             }
         }
 

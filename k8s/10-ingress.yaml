@@ -50,12 +50,42 @@ spec:
               service:
                 name: backend
                 port: {number: 8080}
-          # Keycloak auth
-          - path: /auth
+          # Login and tokens: Spring Authorization Server inside the backend
+          - path: /oauth2
             pathType: Prefix
             backend:
               service:
-                name: keycloak
+                name: backend
+                port: {number: 8080}
+          - path: /login
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port: {number: 8080}
+          - path: /logout
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port: {number: 8080}
+          - path: /userinfo
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port: {number: 8080}
+          - path: /connect
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port: {number: 8080}
+          - path: /.well-known
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
                 port: {number: 8080}
           # All other routes → React SPA
           - path: /

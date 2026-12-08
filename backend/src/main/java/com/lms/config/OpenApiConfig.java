@@ -15,8 +15,8 @@ public class OpenApiConfig {
     public OpenAPI openAPI() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("Adaptive LMS API")
-                        .description("Production-grade multi-tenant Adaptive Learning Management System REST API")
+                        .title("Socrates API")
+                        .description("Socrates: RAG-Powered Learning Platform REST API")
                         .version("1.0.0"))
                 .addSecurityItem(new SecurityRequirement().addList("Bearer Authentication"))
                 .components(new Components()

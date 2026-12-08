@@ -37,7 +37,7 @@ public class KafkaConfig {
 
     // ─── RAG Topics ───────────────────────────────────────────────────────────
     @Bean public NewTopic ragDocumentIngestionRequested() { return topic("lms.rag.document.ingestion.requested", 3); }
-    @Bean public NewTopic ragDocumentIngestionDlq()       { return topic("lms.rag.document.ingestion.dlq", 1); }
+    // lms.rag.document.indexed and the ingestion DLQ belong to the ingestion-service, which creates them
     @Bean public NewTopic ragDoubtSubmitted()              { return topic("lms.rag.doubt.submitted", 6); }
     @Bean public NewTopic ragDoubtDlq()                   { return topic("lms.rag.doubt.dlq", 1); }
 

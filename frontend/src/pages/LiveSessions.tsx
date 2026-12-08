@@ -9,7 +9,7 @@ import api from "../lib/api";
 import { Client } from "@stomp/stompjs";
 import SockJS from "sockjs-client";
 import { useAuth } from "../contexts/AuthContext";
-import { getToken } from "../lib/auth";
+import { getToken, websocketUrl } from "../lib/auth";
 import { format } from "date-fns";
 import toast from "react-hot-toast";
 
@@ -79,16 +79,18 @@ function LiveRoom({ session, onLeave }: { session: LiveSession; onLeave: () => v
 
   useEffect(() => {
     const client = new Client({
-      webSocketFactory: () => {
-        const wsUrl = import.meta.env.VITE_WS_URL || (import.meta.env.VITE_API_URL || "").replace(/\/api$/, "") + "/ws";
-        return new SockJS(wsUrl);
+      webSocketFactory: () => new SockJS(websocketUrl()),
+      beforeConnect: async () => {
+        client.connectHeaders = { Authorization: `Bearer ${await getToken()}` };
       },
-      connectHeaders: { Authorization: `Bearer ${getToken()}` },
       onConnect: () => {
-        client.subscribe(`/topic/room/${session.roomId}`, (msg) => {
+        client.subscribe(`/topic/room/${session.roomId}/events`, (msg) => {
           const signal = JSON.parse(msg.body);
           if (signal.type === "PARTICIPANT_JOINED") {
-            setParticipants(p => [...new Set([...p, signal.userId])]);
+            // The broker echoes our own join back; the UI already counts us separately
+            if (signal.userId !== user?.id) {
+              setParticipants(p => [...new Set([...p, signal.userId])]);
+            }
           }
         });
         client.subscribe(`/topic/room/${session.roomId}/chat`, (msg) => {
