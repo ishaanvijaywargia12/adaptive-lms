@@ -138,8 +138,10 @@ services:
 
   # ─── MinIO ────────────────────────────────────────────────────────────────────
   minio:
-    image: minio/minio:latest
+    # MinIO stopped publishing to Docker Hub and Quay; Chainguard builds the same source.
+    image: cgr.dev/chainguard/minio:latest
     container_name: lms-minio
+    user: "0"   # volumes created by the old image belong to root
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -153,7 +155,7 @@ services:
     networks:
       - lms-network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "mc", "ready", "local"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -355,7 +357,7 @@ services:
 
   # ─── MinIO Init ───────────────────────────────────────────────────────────────
   minio-init:
-    image: minio/mc:latest
+    image: cgr.dev/chainguard/minio:latest   # includes mc
     container_name: lms-minio-init
     depends_on:
       minio:

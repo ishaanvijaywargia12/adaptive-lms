@@ -53,7 +53,8 @@ class IngestionServiceIntegrationTest {
 
     static final KafkaContainer KAFKA = new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.5.0")).withKraft();
     static final QdrantContainer QDRANT = new QdrantContainer("qdrant/qdrant:v1.9.1");
-    static final MinIOContainer MINIO = new MinIOContainer("minio/minio:latest");
+    static final MinIOContainer MINIO = new MinIOContainer(
+            DockerImageName.parse("cgr.dev/chainguard/minio:latest").asCompatibleSubstituteFor("minio/minio"));
 
     static final String BUCKET = "lms-content";
     static final String REQUESTED = "lms.rag.document.ingestion.requested";
