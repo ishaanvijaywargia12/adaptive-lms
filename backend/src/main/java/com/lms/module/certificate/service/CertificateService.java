@@ -191,7 +191,7 @@ public class CertificateService {
 
             // Date
             String issuedDate = LocalDateTime.now().format(DateTimeFormatter.ofPattern("MMMM d, yyyy"));
-            document.add(new Paragraph("Issued on: " + issuedDate)
+            document.add(new Paragraph("Issued by Socrates on " + issuedDate)
                     .setFontSize(14).setTextAlignment(TextAlignment.CENTER));
 
             // Verification code
@@ -227,8 +227,8 @@ public class CertificateService {
                     "Congratulations " + student.getFirstName() + "!\n\n" +
                     "You have successfully completed \"" + course.getTitle() + "\".\n\n" +
                     "Your certificate is attached. You can verify it at:\n" +
-                    baseUrl + "/verify/" + verificationCode + "\n\n" +
-                    "Keep learning!\nThe LMS Team",
+                    baseUrl + "/public/verify/" + verificationCode + "\n\n" +
+                    "Keep learning!\nThe Socrates Team",
                     false
             );
             helper.addAttachment("certificate.pdf",

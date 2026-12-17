@@ -11,9 +11,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 
 /**
- * Resolves the currently authenticated user from a Keycloak JWT.
+ * Resolves the currently authenticated user from a JWT issued by the Spring Authorization Server.
  *
- * <p>On every first login, provisions a User row keyed by {@code keycloak_id = jwt.sub}.
+ * <p>On every first login, provisions a User row keyed by {@code keycloak_id = jwt.sub}
+ * (the column name is left over from when Keycloak issued tokens).
  * Subsequent calls look up the existing row. The app-level UUID ({@code user.id}) is
  * used everywhere as the internal primary key — NOT the Keycloak subject directly.
  *

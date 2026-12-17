@@ -4,6 +4,9 @@ import com.lms.common.exception.BusinessLogicException;
 import com.lms.common.exception.ResourceNotFoundException;
 import com.lms.kafka.event.BaseEvent;
 import com.lms.kafka.producer.KafkaProducerService;
+import com.lms.module.enrollment.repository.EnrollmentRepository;
+import com.lms.module.lesson.repository.LessonRepository;
+import com.lms.module.module.repository.CourseModuleRepository;
 import com.lms.module.quiz.dto.*;
 import com.lms.module.quiz.entity.*;
 import com.lms.module.quiz.repository.*;
@@ -33,6 +36,9 @@ public class QuizService {
     private final OptionRepository optionRepository;
     private final KafkaProducerService kafkaProducer;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final LessonRepository lessonRepository;
+    private final CourseModuleRepository moduleRepository;
+    private final EnrollmentRepository enrollmentRepository;
 
     // ─── Read ─────────────────────────────────────────────────────────────────
 
@@ -43,12 +49,57 @@ public class QuizService {
         return toDetailsDto(quiz, totalQuestions);
     }
 
+    // ─── Authoring ────────────────────────────────────────────────────────────
+
+    @Transactional
+    public QuizDetailsDto createQuiz(UUID lessonId, CreateQuizRequest request) {
+        if (quizRepository.findByLessonId(lessonId).isPresent()) {
+            throw new BusinessLogicException("This lesson already has a quiz");
+        }
+        Quiz quiz = quizRepository.save(Quiz.builder()
+                .lessonId(lessonId)
+                .title(request.title())
+                .passingScore(request.passingScore())
+                .timeLimitSeconds(request.timeLimitSeconds())
+                .maxAttempts(request.maxAttempts())
+                .shuffleQuestions(false)
+                .build());
+
+        int order = 0;
+        for (CreateQuizRequest.QuestionInput input : request.questions()) {
+            long correctOptions = input.options().stream().filter(CreateQuizRequest.OptionInput::correct).count();
+            if (correctOptions != 1) {
+                throw new BusinessLogicException(
+                        "Question \"" + input.questionText() + "\" needs exactly one correct option");
+            }
+            Question question = questionRepository.save(Question.builder()
+                    .quizId(quiz.getId())
+                    .questionText(input.questionText())
+                    .questionType(Question.QuestionType.MCQ)
+                    .difficulty(Question.Difficulty.MEDIUM)
+                    .explanation(input.explanation())
+                    .points(1)
+                    .orderIndex(order++)
+                    .build());
+            for (CreateQuizRequest.OptionInput option : input.options()) {
+                optionRepository.save(Option.builder()
+                        .questionId(question.getId())
+                        .optionText(option.optionText())
+                        .correct(option.correct())
+                        .build());
+            }
+        }
+        return toDetailsDto(quiz, request.questions().size());
+    }
+
     // ─── Start Attempt ────────────────────────────────────────────────────────
 
     @Transactional
     public QuizStartResponse startAttempt(UUID quizId, UUID studentId) {
         Quiz quiz = quizRepository.findById(quizId)
                 .orElseThrow(() -> new ResourceNotFoundException("Quiz", quizId.toString()));
+
+        requireEnrollment(quiz, studentId);
 
         // Enforce max attempts
         long attemptCount = quizAttemptRepository.countByStudentIdAndQuizId(studentId, quizId);
@@ -103,6 +154,15 @@ public class QuizService {
                 .totalQuestions(questions.size())
                 .questions(questionDtos)
                 .build();
+    }
+
+    private void requireEnrollment(Quiz quiz, UUID studentId) {
+        UUID courseId = lessonRepository.findById(quiz.getLessonId())
+                .flatMap(lesson -> moduleRepository.findCourseIdByModuleId(lesson.getModuleId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Course for quiz", quiz.getId().toString()));
+        if (!enrollmentRepository.existsByStudentIdAndCourseId(studentId, courseId)) {
+            throw new BusinessLogicException("Enroll in the course to take this quiz");
+        }
     }
 
     // ─── Submit Attempt ───────────────────────────────────────────────────────

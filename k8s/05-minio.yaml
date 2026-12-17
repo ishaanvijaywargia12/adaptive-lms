@@ -23,9 +23,10 @@ spec:
     metadata:
       labels: {app: minio}
     spec:
+      securityContext: {fsGroup: 65532}   # the image runs as this user
       containers:
         - name: minio
-          image: minio/minio:latest
+          image: cgr.dev/chainguard/minio:latest
           command: ["minio", "server", "/data", "--console-address", ":9001"]
           ports:
             - containerPort: 9000
@@ -81,7 +82,7 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: minio-init
-          image: minio/mc:latest
+          image: cgr.dev/chainguard/minio:latest
           env:
             - name: MINIO_ROOT_USER
               valueFrom:

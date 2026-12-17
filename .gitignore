@@ -7,6 +7,7 @@ frontend/.env.production
 
 # ─── Java / Maven / Backend ───────────────────────────────────────────────────
 backend/target/
+ingestion-service/target/
 backend/.mvn/timing.properties
 backend/apache-maven-*/
 backend/apache-maven-*.tar.gz

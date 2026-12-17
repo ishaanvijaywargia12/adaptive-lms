@@ -1,12 +1,8 @@
 name: Deploy Frontend → GitHub Pages
 
+# Manual only: without a hosted backend, the deployed page can't sign anyone in.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "frontend/**"
-      - ".github/workflows/deploy-pages.yml"
-  workflow_dispatch:  # Allow manual trigger
+  workflow_dispatch:
 
 # Sets permissions for GitHub Pages deployment
 permissions:

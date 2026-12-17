@@ -15,7 +15,7 @@ RUN groupadd -r lms && useradd -r -g lms lms
 USER lms
 
 # Copy jar from build stage
-COPY --from=build /app/target/adaptive-lms-backend-*.jar app.jar
+COPY --from=build /app/target/socrates-backend-*.jar app.jar
 
 EXPOSE 8080
 

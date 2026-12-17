@@ -76,17 +76,18 @@ export default function CourseBuilder() {
   const handleAddLesson = (moduleId: string, currentLessonsCount: number) => {
     const title = prompt("Enter lesson title:");
     if (!title?.trim()) return;
-    const type = prompt("Enter type (VIDEO, PDF, TEXT):", "VIDEO")?.toUpperCase();
-    if (!type || !["VIDEO", "PDF", "TEXT"].includes(type)) {
-      toast.error("Invalid content type. Must be VIDEO, PDF, or TEXT.");
+    const type = prompt("Enter type (VIDEO, PDF, TEXT, QUIZ):", "PDF")?.toUpperCase();
+    if (!type || !["VIDEO", "PDF", "TEXT", "QUIZ"].includes(type)) {
+      toast.error("Invalid content type. Must be VIDEO, PDF, TEXT, or QUIZ.");
       return;
     }
+    const contentText = type === "TEXT" ? prompt("Enter the lesson text:") ?? "" : "";
     addLessonMutation.mutate({
       moduleId,
       payload: {
         title: title.trim(),
         contentType: type,
-        contentText: "",
+        contentText,
         orderIndex: currentLessonsCount,
         preview: currentLessonsCount === 0,
       }
@@ -191,6 +192,110 @@ export default function CourseBuilder() {
   );
 }
 
+// ─── Quiz Editor ──────────────────────────────────────────────────────────────
+
+type DraftQuestion = { questionText: string; options: string[]; correctIndex: number };
+
+const emptyQuestion = (): DraftQuestion => ({ questionText: "", options: ["", "", "", ""], correctIndex: 0 });
+
+function QuizEditor({ lessonId, lessonTitle }: { lessonId: string; lessonTitle: string }) {
+  const [open, setOpen] = useState(false);
+  const [questions, setQuestions] = useState<DraftQuestion[]>([emptyQuestion()]);
+
+  const { data: quiz } = useQuery({
+    queryKey: ["quiz-by-lesson", lessonId],
+    queryFn: () => api.get(`/quizzes/by-lesson/${lessonId}`).then(r => r.data.data).catch(() => null),
+  });
+  const qc = useQueryClient();
+
+  const saveMutation = useMutation({
+    mutationFn: () => api.post(`/quizzes/by-lesson/${lessonId}`, {
+      title: lessonTitle,
+      passingScore: 70,
+      timeLimitSeconds: 0,
+      maxAttempts: 0,
+      questions: questions.map(q => ({
+        questionText: q.questionText,
+        options: q.options
+          .map((optionText, i) => ({ optionText, correct: i === q.correctIndex }))
+          .filter(o => o.optionText.trim()),
+      })),
+    }),
+    onSuccess: () => {
+      toast.success("Quiz saved");
+      setOpen(false);
+      qc.invalidateQueries({ queryKey: ["quiz-by-lesson", lessonId] });
+    },
+    onError: (e: any) => toast.error(e.response?.data?.message || "Fill in every question, and at least the correct option"),
+  });
+
+  const update = (index: number, change: Partial<DraftQuestion>) =>
+    setQuestions(qs => qs.map((q, i) => (i === index ? { ...q, ...change } : q)));
+
+  if (quiz) {
+    return (
+      <span className="flex items-center gap-1 text-xs text-emerald-400 bg-emerald-400/10 px-2 py-1 rounded-full">
+        <CheckCircle className="w-3 h-3" /> {quiz.totalQuestions} questions
+      </span>
+    );
+  }
+
+  return (
+    <>
+      <button onClick={() => setOpen(true)} className="text-xs bg-brand-600 hover:bg-brand-500 text-white px-3 py-1.5 rounded-lg">
+        Add Quiz
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-label="Quiz editor">
+          <div className="card w-full max-w-xl max-h-[85vh] overflow-auto space-y-5">
+            <h2 className="text-lg font-semibold text-white">Quiz: {lessonTitle}</h2>
+            {questions.map((q, qi) => (
+              <div key={qi} className="space-y-2">
+                <input
+                  className="input"
+                  placeholder={`Question ${qi + 1}`}
+                  aria-label={`Question ${qi + 1}`}
+                  value={q.questionText}
+                  onChange={e => update(qi, { questionText: e.target.value })}
+                />
+                {q.options.map((option, oi) => (
+                  <div key={oi} className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name={`correct-${lessonId}-${qi}`}
+                      aria-label={`Option ${oi + 1} is correct`}
+                      checked={q.correctIndex === oi}
+                      onChange={() => update(qi, { correctIndex: oi })}
+                    />
+                    <input
+                      className="input"
+                      placeholder={`Option ${oi + 1}`}
+                      aria-label={`Question ${qi + 1} option ${oi + 1}`}
+                      value={option}
+                      onChange={e => update(qi, { options: q.options.map((o, i) => (i === oi ? e.target.value : o)) })}
+                    />
+                  </div>
+                ))}
+              </div>
+            ))}
+            <div className="flex justify-between">
+              <button onClick={() => setQuestions(qs => [...qs, emptyQuestion()])} className="btn-secondary text-sm">
+                Add Question
+              </button>
+              <div className="flex gap-2">
+                <button onClick={() => setOpen(false)} className="btn-ghost text-sm">Cancel</button>
+                <button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} className="btn-primary text-sm">
+                  Save Quiz
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 // ─── Lesson Row Subcomponent ──────────────────────────────────────────────────
 
 function LessonRow({ lesson, courseId }: { lesson: any, courseId: string }) {
@@ -224,11 +329,12 @@ function LessonRow({ lesson, courseId }: { lesson: any, courseId: string }) {
       const { uploadUrl, objectKey } = data.data;
 
       // 2. Upload file directly to MinIO
-      await fetch(uploadUrl, {
+      const uploadResponse = await fetch(uploadUrl, {
         method: "PUT",
         body: file,
         headers: { "Content-Type": file.type }
       });
+      if (!uploadResponse.ok) throw new Error(`Storage returned ${uploadResponse.status}`);
 
       // 3. Confirm upload so backend stores the URL
       await api.post(`/lessons/${lesson.id}/confirm-upload`, null, {
@@ -264,7 +370,9 @@ function LessonRow({ lesson, courseId }: { lesson: any, courseId: string }) {
             <CheckCircle className="w-3 h-3" /> Uploaded
           </span>
         ) : (
-          lesson.contentType !== "TEXT" && (
+          lesson.contentType === "QUIZ" ? (
+            <QuizEditor lessonId={lesson.id} lessonTitle={lesson.title} />
+          ) : lesson.contentType !== "TEXT" && (
             <label className="cursor-pointer text-xs bg-brand-600 hover:bg-brand-500 text-white px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
               {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
               {uploading ? "Uploading..." : "Upload File"}

@@ -1,10 +1,7 @@
 package com.lms.module.ai.repository;
 
 import com.lms.config.RagConfig;
-import io.qdrant.client.PointIdFactory;
 import io.qdrant.client.QdrantClient;
-import io.qdrant.client.ValueFactory;
-import io.qdrant.client.VectorsFactory;
 import io.qdrant.client.grpc.Points.*;
 import lombok.Builder;
 import lombok.Data;
@@ -18,13 +15,11 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Repository wrapper around the Qdrant gRPC client.
+ * Read side of the Qdrant chunk collection. Writes (upserts, deletes, collection schema)
+ * belong to the ingestion-service; the backend only searches.
  * <p>
- * All operations enforce tenant isolation via Qdrant payload filters on
- * {@code tenantId} and {@code courseId}. No cross-tenant data is ever returned.
- *
- * <p><b>Point ID format:</b>
- * {@code UUID.nameUUIDFromBytes(tenantId|courseId|minioKey|chunkIndex)} — deterministic per file chunk.
+ * Every search is filtered on {@code tenantId} and {@code courseId}, so no cross-tenant
+ * data is ever returned.
  */
 @Repository
 @RequiredArgsConstructor
@@ -40,46 +35,6 @@ public class QdrantVectorRepository {
         private String objectKey;
         private int chunkIndex;
         private float score;
-    }
-
-    // ─── Write ────────────────────────────────────────────────────────────────
-
-    /**
-     * Upserts a single embedded chunk into Qdrant with full tenant-aware metadata.
-     * Includes minioKey in point ID calculation to prevent cross-document collisions.
-     */
-    public void upsert(String tenantId, UUID courseId, String minioKey,
-                       int chunkIndex, String chunkText, List<Float> vector) {
-        if (qdrantClient == null) {
-            log.warn("[QDRANT] Client is null — skipping vector upsert.");
-            return;
-        }
-
-        // Deterministic point ID including minioKey — prevents document overwrites
-        UUID pointId = UUID.nameUUIDFromBytes(
-                (tenantId + "|" + courseId + "|" + minioKey + "|" + chunkIndex).getBytes()
-        );
-
-        PointStruct point = PointStruct.newBuilder()
-                .setId(PointIdFactory.id(pointId))
-                .setVectors(VectorsFactory.vectors(vector))
-                .putAllPayload(Map.of(
-                        "tenantId",   ValueFactory.value(tenantId),
-                        "courseId",   ValueFactory.value(courseId.toString()),
-                        "minioKey",   ValueFactory.value(minioKey),
-                        "chunkIndex", ValueFactory.value(chunkIndex),
-                        "text",       ValueFactory.value(chunkText)
-                ))
-                .build();
-
-        try {
-            qdrantClient.upsertAsync(RagConfig.QDRANT_COLLECTION, List.of(point)).get();
-            log.debug("[QDRANT] Upserted chunk {} for tenantId={} courseId={} minioKey={}", chunkIndex, tenantId, courseId, minioKey);
-        } catch (Exception e) {
-            log.error("[QDRANT] Upsert failed tenantId={} courseId={} minioKey={} chunk={}: {}",
-                    tenantId, courseId, minioKey, chunkIndex, e.getMessage());
-            throw new RuntimeException("Qdrant upsert failed for chunk " + chunkIndex, e);
-        }
     }
 
     // ─── Read ─────────────────────────────────────────────────────────────────
@@ -143,67 +98,23 @@ public class QdrantVectorRepository {
                     })
                     .collect(Collectors.toList());
         } catch (Exception e) {
+            if (isMissingCollection(e)) {
+                // The ingestion-service creates the collection with its first document
+                log.warn("[QDRANT] Collection {} does not exist yet; nothing has been indexed", RagConfig.QDRANT_COLLECTION);
+                return List.of();
+            }
             log.error("[QDRANT] Search failed tenantId={} courseId={}: {}", tenantId, courseId, e.getMessage());
-            return List.of();
+            throw new RuntimeException("Vector search failed", e);
         }
     }
 
-    /**
-     * Deletes all vectors associated with a specific object key.
-     */
-    public void deleteByObjectKey(String tenantId, UUID courseId, String objectKey) {
-        if (qdrantClient == null) return;
-
-        Filter filter = Filter.newBuilder()
-                .addMust(Condition.newBuilder()
-                        .setField(FieldCondition.newBuilder()
-                                .setKey("tenantId")
-                                .setMatch(Match.newBuilder().setKeyword(tenantId).build())
-                                .build()))
-                .addMust(Condition.newBuilder()
-                        .setField(FieldCondition.newBuilder()
-                                .setKey("courseId")
-                                .setMatch(Match.newBuilder().setKeyword(courseId.toString()).build())
-                                .build()))
-                .addMust(Condition.newBuilder()
-                        .setField(FieldCondition.newBuilder()
-                                .setKey("minioKey")
-                                .setMatch(Match.newBuilder().setKeyword(objectKey).build())
-                                .build()))
-                .build();
-
-        try {
-            qdrantClient.deleteAsync(RagConfig.QDRANT_COLLECTION, filter).get();
-            log.info("[QDRANT] Deleted vectors for tenantId={} courseId={} objectKey={}", tenantId, courseId, objectKey);
-        } catch (Exception e) {
-            log.error("[QDRANT] Delete failed for objectKey={}: {}", objectKey, e.getMessage());
+    private static boolean isMissingCollection(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            // io.grpc.StatusRuntimeException, which is only on the runtime classpath
+            if (t.getMessage() != null && t.getMessage().startsWith("NOT_FOUND")) {
+                return true;
+            }
         }
-    }
-
-    /**
-     * Deletes all Qdrant vectors for a specific course.
-     */
-    public void deleteByTenantAndCourse(String tenantId, UUID courseId) {
-        if (qdrantClient == null) return;
-
-        Filter filter = Filter.newBuilder()
-                .addMust(Condition.newBuilder()
-                        .setField(FieldCondition.newBuilder()
-                                .setKey("tenantId")
-                                .setMatch(Match.newBuilder().setKeyword(tenantId).build())
-                                .build()))
-                .addMust(Condition.newBuilder()
-                        .setField(FieldCondition.newBuilder()
-                                .setKey("courseId")
-                                .setMatch(Match.newBuilder().setKeyword(courseId.toString()).build())
-                                .build()))
-                .build();
-
-        try {
-            qdrantClient.deleteAsync(RagConfig.QDRANT_COLLECTION, filter).get();
-            log.info("[QDRANT] Deleted all vectors for tenantId={} courseId={}", tenantId, courseId);
-        } catch (Exception e) {
-            log.error("[QDRANT] Delete failed tenantId={} courseId={}: {}", tenantId, courseId, e.getMessage());
-        }
+        return false;
     }
 }

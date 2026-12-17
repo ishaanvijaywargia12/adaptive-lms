@@ -125,6 +125,9 @@ public class FlywayMigrationRunner implements InitializingBean {
                 .baselineVersion("1")
                 .outOfOrder(false)
                 .createSchemas(true)
+                // Schemas created before the public/ and tenant/ folders were split also applied
+                // V1 here. It no longer exists in this folder, which is expected, not an error.
+                .ignoreMigrationPatterns("*:missing")
                 .load();
         try {
             int applied = flyway.migrate().migrationsExecuted;

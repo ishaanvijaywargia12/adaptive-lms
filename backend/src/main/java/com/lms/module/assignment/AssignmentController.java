@@ -1,5 +1,7 @@
 package com.lms.module.assignment;
 
+import com.lms.module.assignment.entity.Assignment;
+
 import com.lms.common.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -25,6 +27,23 @@ public class AssignmentController {
     private final CurrentUserService currentUserService;
 
     private final AssignmentService assignmentService;
+
+    public record CreateAssignmentRequest(String title, String description, java.time.LocalDateTime dueDate) {}
+
+    @PostMapping("/lessons/{lessonId}/assignments")
+    @PreAuthorize("hasRole('INSTRUCTOR') or hasRole('ADMIN')")
+    @Operation(summary = "Create an assignment on a lesson")
+    public ResponseEntity<ApiResponse<Assignment>> create(
+            @PathVariable UUID lessonId,
+            @RequestBody CreateAssignmentRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Assignment created", assignmentService.create(lessonId, request)));
+    }
+
+    @GetMapping("/lessons/{lessonId}/assignments")
+    @Operation(summary = "List a lesson's assignments")
+    public ResponseEntity<ApiResponse<java.util.List<Assignment>>> listForLesson(@PathVariable UUID lessonId) {
+        return ResponseEntity.ok(ApiResponse.success(assignmentService.listForLesson(lessonId)));
+    }
 
     @PostMapping("/assignments/{id}/submit")
     @PreAuthorize("hasRole('STUDENT')")

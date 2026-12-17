@@ -36,6 +36,16 @@ public class QuizController {
         return ResponseEntity.ok(ApiResponse.success("Quiz retrieved", quizService.getQuizByLessonId(lessonId)));
     }
 
+    @PostMapping("/by-lesson/{lessonId}")
+    @PreAuthorize("hasRole('INSTRUCTOR') or hasRole('ADMIN')")
+    @Operation(summary = "Create the quiz for a lesson, with its questions and options")
+    public ResponseEntity<ApiResponse<QuizDetailsDto>> createQuiz(
+            @PathVariable UUID lessonId,
+            @jakarta.validation.Valid @RequestBody com.lms.module.quiz.dto.CreateQuizRequest request) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                .body(ApiResponse.success("Quiz created", quizService.createQuiz(lessonId, request)));
+    }
+
     /**
      * Starts a quiz attempt and returns questions WITH options but WITHOUT correct answers.
      * isCorrect is intentionally excluded from OptionDto.

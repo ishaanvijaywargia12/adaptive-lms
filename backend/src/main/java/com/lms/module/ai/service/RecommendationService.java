@@ -53,7 +53,11 @@ public class RecommendationService {
 
         // Calculate weak areas: categories where avg quiz score < 70%
         Map<UUID, Double> categoryAvgScores = quizAttemptRepository
-                .getAvgScoreByCategoryForStudent(studentId);
+                .getAvgScoreByCategoryForStudent(studentId).stream()
+                // Each row is [categoryId, average]. Either is null for an uncategorised course
+                // or an attempt that was never submitted.
+                .filter(row -> row[0] != null && row[1] != null)
+                .collect(Collectors.toMap(row -> (UUID) row[0], row -> ((Number) row[1]).doubleValue()));
 
         Set<UUID> weakCategoryIds = categoryAvgScores.entrySet().stream()
                 .filter(e -> e.getValue() < 70.0).map(Map.Entry::getKey)
@@ -139,6 +143,9 @@ public class RecommendationService {
     }
 
     @SuppressWarnings("unchecked")
+    // Calling generateRecommendations on this object skips its @Transactional proxy, and the
+    // delete inside needs a transaction, so the transaction has to start here.
+    @Transactional
     public List<AiRecommendation> getRecommendations(UUID studentId) {
         String tenant = TenantContext.getCurrentTenant();
         String cacheKey = "recommendations:" + tenant + ":" + studentId;
@@ -153,6 +160,7 @@ public class RecommendationService {
             if (r.getStudentId().equals(studentId)) {
                 r.setDismissed(true);
                 recommendationRepository.save(r);
+                redisTemplate.delete("recommendations:" + TenantContext.getCurrentTenant() + ":" + studentId);
             }
         });
     }

@@ -13,6 +13,9 @@ import java.util.UUID;
 public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
     Optional<Enrollment> findByStudentIdAndCourseId(UUID studentId, UUID courseId);
     List<Enrollment> findByStudentId(UUID studentId);
+
+    @Query("SELECT e.studentId FROM Enrollment e WHERE e.courseId = :courseId")
+    List<UUID> findStudentIdsByCourseId(@org.springframework.data.repository.query.Param("courseId") UUID courseId);
     boolean existsByStudentIdAndCourseId(UUID studentId, UUID courseId);
     long countByCourseId(UUID courseId);
     long countByStudentId(UUID studentId);

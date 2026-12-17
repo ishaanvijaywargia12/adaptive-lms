@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Converts Keycloak JWT claims into Spring Security authorities.
+ * Converts JWT claims into Spring Security authorities and binds the request to the token's tenant.
  * Extracts roles from realm_access.roles and resource_access.{client}.roles.
  * Also sets the MDC userId from the JWT subject.
  */
@@ -39,6 +39,7 @@ public class JwtAuthenticationConverter implements Converter<Jwt, AbstractAuthen
         String tenantId = jwt.getClaimAsString(TENANT_ID_CLAIM);
         if (tenantId != null && !tenantId.isBlank()) {
             TenantContext.setCurrentTenant(tenantId);
+            org.slf4j.MDC.put("tenantId", tenantId);
         }
 
         // Set MDC userId

@@ -7,6 +7,10 @@
 # 3. Fill in the prompt environment variables (Neon PostgreSQL connection string)
 #
 # Free Tier Specs:
+# - 0.1 CPU and 512 MB: the service sleeps when idle and waking it restarts the JVM (about 3 minutes)
+# - The local embedding model runs out of memory at 512 MB, so AI doubts need a larger plan.
+#   Leave QDRANT_HOST unset here; doubts then fail with a clear message and the rest of the app works.
+# - Without MINIO_URL there is no object storage, so no file uploads
 # - Oregon region
 # - Spring Boot backend running in Docker
 # - Programmatic Flyway auto-initializes schema on startup
@@ -15,6 +19,7 @@
 services:
   # ─── Spring Boot Backend ──────────────────────────────────────────────────────
   - type: web
+    # Keep in step with the service on Render. Changing this alone creates a second service.
     name: adaptive-lms-backend
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
@@ -27,6 +32,10 @@ services:
     envVars:
       - key: SPRING_PROFILES_ACTIVE
         value: demo
+
+      # Cheaper JIT and thread stacks: faster startup on 0.1 CPU, less memory of 512 MB
+      - key: JAVA_TOOL_OPTIONS
+        value: "-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xss512k"
 
       # ── PostgreSQL (Neon.tech free tier string) ──────────────────────────────
       - key: SPRING_DATASOURCE_URL
@@ -60,6 +69,8 @@ services:
       # ── Gemini AI Key ────────────────────────────────────────────────────────
       - key: GEMINI_API_KEY
         sync: false  # Gemini API Key
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
 
       # ── CORS ──────────────────────────────────────────────────────────────────
       - key: CORS_ALLOWED_ORIGINS

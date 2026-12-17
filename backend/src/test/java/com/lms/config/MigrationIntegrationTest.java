@@ -1,40 +1,19 @@
 package com.lms.config;
 
+import com.lms.support.IntegrationTestBase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
+/** Booting the application is the migration test: FlywayMigrationRunner and DataSeeder run at startup. */
 @SpringBootTest
-@Testcontainers
-public class MigrationIntegrationTest {
-
-    @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15-alpine")
-            .withDatabaseName("lms_test")
-            .withUsername("test")
-            .withPassword("test");
-
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-        // Disable Redis so we don't need a container for it just for DB migration test
-        registry.add("spring.data.redis.repositories.enabled", () -> false);
-        registry.add("spring.autoconfigure.exclude", () -> "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration");
-    }
+class MigrationIntegrationTest extends IntegrationTestBase {
 
     @Autowired
     private DataSource dataSource;
@@ -43,23 +22,50 @@ public class MigrationIntegrationTest {
     private FlywayMigrationRunner flywayMigrationRunner;
 
     @Test
-    void testCleanDatabaseMigration() {
-        assertDoesNotThrow(() -> {
-            flywayMigrationRunner.afterPropertiesSet();
-            // In a clean test database, the public.tenants table is created,
-            // but no tenants are active initially unless seeded by DataSeeder.
-            // Let's manually run the tenant migration to test V4
-            flywayMigrationRunner.migrateTenantSchema("tenant_demo");
-        });
+    void cleanDatabaseGetsSharedAndTenantSchemasWithSeededUsers() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
 
-        JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
-        
-        // Assert password_hash exists in tenant_demo.users
-        int count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM information_schema.columns " +
-                        "WHERE table_schema = 'tenant_demo' AND table_name = 'users' AND column_name = 'password_hash'",
-                Integer.class
-        );
-        assertThat(count).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'tenants'",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT value FROM public.global_configs WHERE key = 'platform.name'",
+                String.class)).isEqualTo("Socrates");
+        // Tenant tables must not leak into public: that is what schema-per-tenant means
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'users'",
+                Integer.class)).isZero();
+
+        for (String schema : new String[]{"tenant_demo", "tenant_acme"}) {
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + schema + ".users", Integer.class))
+                    .as("seeded users in " + schema).isEqualTo(3);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + schema + ".users WHERE password_hash IS NOT NULL",
+                    Integer.class)).isEqualTo(3);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + schema + ".quizzes", Integer.class))
+                    .as("demo quiz in " + schema).isEqualTo(1);
+        }
+    }
+
+    /**
+     * Tenant schemas created before the migrations were split into public/ and tenant/ folders
+     * ran every script, so their history records V1, which the tenant folder no longer has.
+     */
+    @Test
+    void tenantSchemaMigratedBeforeTheFolderSplitStillUpgrades() {
+        Flyway.configure()
+                .dataSource(dataSource)
+                .schemas("tenant_legacy")
+                .locations("classpath:db/migration/public", "classpath:db/migration/tenant")
+                .target("3")
+                .createSchemas(true)
+                .load()
+                .migrate();
+
+        flywayMigrationRunner.migrateTenantSchema("tenant_legacy");
+
+        assertThat(new JdbcTemplate(dataSource).queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = 'tenant_legacy' AND table_name = 'users' AND column_name = 'password_hash'",
+                Integer.class)).isEqualTo(1);
     }
 }

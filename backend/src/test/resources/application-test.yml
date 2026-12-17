@@ -1,0 +1,18 @@
+# Booted against Testcontainers. See IntegrationTestBase.
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
+lms:
+  events:
+    mode: sync
+  tenant:
+    default-slug: demo
+    extra-seed-tenants: acme
+# "disabled" skips the ONNX embedding model and any Qdrant connection
+qdrant:
+  host: disabled
+minio:
+  url: disabled
+app:
+  base-url: http://localhost:8080

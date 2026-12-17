@@ -19,7 +19,18 @@ interface DoubtSession {
   status: "PENDING" | "RESOLVED" | "FAILED";
   resolvedAt: string | null;
   createdAt: string;
+  errorMessage?: string | null;
+  sourcesJson?: string | null;
 }
+
+const parseSources = (sourcesJson?: string | null): string[] => {
+  if (!sourcesJson) return [];
+  try {
+    return JSON.parse(sourcesJson).map((s: { text: string }) => s.text);
+  } catch {
+    return [];
+  }
+};
 
 interface SubmitResponse {
   sessionId?: string;
@@ -143,7 +154,7 @@ const AnswerBlock: React.FC<{ answer: string; sourceChunks?: string[] }> = ({ an
 // ─── Doubt Card ───────────────────────────────────────────────────────────────
 
 const DoubtCard: React.FC<{ session: DoubtSession; onRefresh: (id: string) => void }> = ({ session, onRefresh }) => {
-  const [expanded, setExpanded] = useState(session.status === "RESOLVED");
+  const [expanded, setExpanded] = useState(session.status !== "PENDING");
 
   return (
     <motion.div
@@ -208,12 +219,12 @@ const DoubtCard: React.FC<{ session: DoubtSession; onRefresh: (id: string) => vo
                 </div>
               )}
               {session.status === "RESOLVED" && session.answerText && (
-                <AnswerBlock answer={session.answerText} />
+                <AnswerBlock answer={session.answerText} sourceChunks={parseSources(session.sourcesJson)} />
               )}
               {session.status === "FAILED" && (
                 <div className="flex items-center gap-2 text-red-400 py-4">
                   <XCircle className="w-4 h-4" />
-                  <p className="text-sm">Processing failed. Please try submitting your question again.</p>
+                  <p className="text-sm">{session.errorMessage || "Processing failed. Please try submitting your question again."}</p>
                 </div>
               )}
             </div>
@@ -253,7 +264,10 @@ export default function AiDoubtsPage() {
   const { data: sessions = [] } = useQuery<DoubtSession[]>({
     queryKey: ["my-doubts"],
     queryFn: () => api.get("/v1/rag/doubts/my").then(r => r.data.data),
-    retry: 1
+    retry: 1,
+    // Keep checking while any answer is still being generated
+    refetchInterval: (query) =>
+      query.state.data?.some((s: DoubtSession) => s.status === "PENDING") ? 3000 : false,
   });
 
   // Submit doubt
@@ -268,8 +282,6 @@ export default function AiDoubtsPage() {
       } else {
         toast.success("✅ Doubt submitted! AI is working on your answer...", { duration: 4000 });
         queryClient.invalidateQueries({ queryKey: ["my-doubts"] });
-        // Poll for the answer
-        setTimeout(() => queryClient.invalidateQueries({ queryKey: ["my-doubts"] }), 5000);
       }
       setQuestion("");
     },
@@ -318,7 +330,7 @@ export default function AiDoubtsPage() {
             <h1 className="text-2xl font-bold text-white">AI Doubt Resolution</h1>
           </div>
           <p className="text-slate-400 text-sm ml-13">
-            Ask any question about your course content — powered by RAG, Qdrant vector search & GPT-4o-mini
+            Ask any question about your course content — powered by RAG, Qdrant vector search & Google Gemini
           </p>
         </div>
 
@@ -327,7 +339,7 @@ export default function AiDoubtsPage() {
           {[
             { icon: Brain, label: "Embeds question", color: "text-violet-400" },
             { icon: Zap, label: "Searches Qdrant", color: "text-blue-400" },
-            { icon: Sparkles, label: "GPT-4o-mini answers", color: "text-brand-400" },
+            { icon: Sparkles, label: "Gemini answers", color: "text-brand-400" },
           ].map(({ icon: Icon, label, color }) => (
             <div key={label} className="flex items-center gap-1.5 text-xs text-slate-500 bg-surface-muted px-3 py-1.5 rounded-full border border-slate-700/50">
               <Icon className={`w-3.5 h-3.5 ${color}`} />
@@ -436,8 +448,8 @@ export default function AiDoubtsPage() {
           {
             icon: Brain,
             label: "Embedding Model",
-            value: "text-embedding-ada-002",
-            sub: "1536-dim vectors · OpenAI",
+            value: "all-MiniLM-L6-v2",
+            sub: "384-dim vectors · runs locally",
             color: "from-violet-900/40 to-purple-900/20",
             border: "border-violet-800/30",
             iconColor: "text-violet-400",
@@ -456,7 +468,7 @@ export default function AiDoubtsPage() {
           {
             icon: Sparkles,
             label: "Generation Model",
-            value: "gpt-4o-mini",
+            value: "Google Gemini",
             sub: "Top-K=5 · 24h Redis cache",
             color: "from-brand-900/40 to-blue-900/20",
             border: "border-brand-800/30",
@@ -499,19 +511,11 @@ export default function AiDoubtsPage() {
             <Upload className="w-5 h-5 text-emerald-400" />
           </div>
           <div className="flex-1">
-            <h3 className="font-semibold text-white text-sm">Index Course Material (Instructors)</h3>
+            <h3 className="font-semibold text-white text-sm">Where answers come from</h3>
             <p className="text-xs text-slate-400 mt-1">
-              Upload PDFs to MinIO, then trigger the RAG ingestion pipeline. Qdrant will store 1536-dim embeddings
-              of each 1000-char chunk with tenant + course isolation.
+              When an instructor uploads a PDF lesson in the Course Builder, it is split into 1000-character
+              chunks and stored in Qdrant as 384-dim embeddings, isolated by tenant and course.
             </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <div className="font-mono text-xs bg-slate-900/80 text-emerald-300 px-3 py-1.5 rounded-lg border border-slate-700/50">
-                POST /api/v1/rag/materials/{"{courseId}"}/ingest
-              </div>
-              <div className="font-mono text-xs bg-slate-900/80 text-brand-300 px-3 py-1.5 rounded-lg border border-slate-700/50">
-                ?minioKey=lms-content/...
-              </div>
-            </div>
           </div>
         </div>
       </motion.div>

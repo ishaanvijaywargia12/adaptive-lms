@@ -29,6 +29,22 @@ public class AssignmentService {
     private final KafkaProducerService kafkaProducer;
 
     @Transactional
+    public Assignment create(UUID lessonId, AssignmentController.CreateAssignmentRequest req) {
+        return assignmentRepository.save(Assignment.builder()
+                .lessonId(lessonId)
+                .title(req.title())
+                .description(req.description())
+                .dueDate(req.dueDate())
+                .maxScore(100)
+                .fileRequired(false)
+                .build());
+    }
+
+    public List<Assignment> listForLesson(UUID lessonId) {
+        return assignmentRepository.findByLessonId(lessonId);
+    }
+
+    @Transactional
     public Map<String, Object> submit(UUID assignmentId, UUID studentId, AssignmentController.SubmitAssignmentRequest req) {
         Assignment assignment = assignmentRepository.findById(assignmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + assignmentId));

@@ -45,7 +45,6 @@ public class KafkaProducerService {
 
     private static final String RAG_DOCUMENT_INGESTION  = "lms.rag.document.ingestion.requested";
     private static final String RAG_DOUBT_SUBMITTED     = "lms.rag.doubt.submitted";
-    private static final String RAG_DOCUMENT_INGEST_DLQ = "lms.rag.document.ingestion.dlq";
     private static final String RAG_DOUBT_DLQ           = "lms.rag.doubt.dlq";
 
     public void publishLessonCompleted(BaseEvent.LessonCompletedEvent event) {
@@ -106,10 +105,6 @@ public class KafkaProducerService {
 
     public void publishDoubtSubmittedEvent(RagDoubtSubmittedEvent event) {
         publish(RAG_DOUBT_SUBMITTED, event.getStudentId().toString(), event);
-    }
-
-    public void publishIngestionDlq(RagDocumentIngestionEvent event) {
-        publish(RAG_DOCUMENT_INGEST_DLQ, event.getCourseId().toString(), event);
     }
 
     public void publishDoubtDlq(RagDoubtSubmittedEvent event) {

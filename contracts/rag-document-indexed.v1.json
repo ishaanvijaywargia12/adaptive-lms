@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "eventId": "a3d9e1f0-7b2c-4e5d-8f60-1c2b3a4d5e6f",
+  "requestEventId": "6f1c2a9e-0d4b-4c43-9a51-3b7e2f0c8d11",
+  "tenantId": "demo",
+  "occurredAt": "2026-12-05T10:16:02.500Z",
+  "courseId": "0b6d4f9a-6a8e-4d1f-9c3e-2f5a7b8c9d01",
+  "minioKey": "courses/0b6d4f9a-6a8e-4d1f-9c3e-2f5a7b8c9d01/lessons/42/lecture-1.pdf",
+  "status": "INDEXED",
+  "chunkCount": 37,
+  "fileSizeBytes": 482113,
+  "embeddingModel": "all-minilm-l6-v2",
+  "vectorSize": 384,
+  "errorMessage": null
+}

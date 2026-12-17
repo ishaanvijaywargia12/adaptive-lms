@@ -105,9 +105,10 @@ public class TenantFilter extends OncePerRequestFilter {
         // 2. Subdomain from Host header
         String host = request.getServerName();
         if (host != null) {
-            if (host.endsWith(".onrender.com")) {
-                // Ignore the onrender.com base domain so it falls through to the default tenant
-                log.trace("Ignoring onrender.com host for tenant resolution: {}", host);
+            if (host.endsWith(".onrender.com") || host.matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) {
+                // Neither the onrender.com base domain nor an IP address names a tenant,
+                // so fall through to the default tenant
+                log.trace("Ignoring host for tenant resolution: {}", host);
             } else {
                 String[] parts = host.split("\\.");
                 if (parts.length >= 3) {

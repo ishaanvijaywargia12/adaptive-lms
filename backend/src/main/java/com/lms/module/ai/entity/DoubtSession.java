@@ -41,6 +41,7 @@ public class DoubtSession extends BaseEntity {
     /**
      * JSON array of sources used for generating the answer.
      */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "sources_json", columnDefinition = "JSONB")
     private String sourcesJson;
 

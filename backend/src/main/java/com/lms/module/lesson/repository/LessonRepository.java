@@ -10,6 +10,8 @@ import java.util.UUID;
 
 @Repository
 public interface LessonRepository extends JpaRepository<Lesson, UUID> {
+    boolean existsByContentUrl(String contentUrl);
+
     List<Lesson> findByModuleIdOrderByOrderIndex(UUID moduleId);
 
     @Query("SELECT COUNT(l) FROM Lesson l " +

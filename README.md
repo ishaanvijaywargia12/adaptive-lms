@@ -1,282 +1,197 @@
-# 🎓 Adaptive LMS
+# Socrates
 
-[![CI — Build & Test](https://github.com/ishaanvijaywargia12/adaptive-lms/actions/workflows/ci.yml/badge.svg)](https://github.com/ishaanvijaywargia12/adaptive-lms/actions/workflows/ci.yml)
-[![CD — Docker Images](https://github.com/ishaanvijaywargia12/adaptive-lms/actions/workflows/cd.yml/badge.svg)](https://github.com/ishaanvijaywargia12/adaptive-lms/actions/workflows/cd.yml)
-[![GitHub Pages](https://github.com/ishaanvijaywargia12/adaptive-lms/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/ishaanvijaywargia12/adaptive-lms/actions/workflows/deploy-pages.yml)
+A multi-tenant learning platform (Spring Boot + React) where students ask questions about their course
+and get answers grounded in the course's own PDFs, retrieved from a vector database and checked end to end.
 
-A **production-grade, multi-tenant Adaptive Learning Management System** built with modern enterprise Java + React. Features AI-powered doubt resolution (RAG + Qdrant), gamification with leaderboards, live WebRTC classrooms, quiz delivery with secure answer protection, and automated certificate generation.
+![Java 17](https://img.shields.io/badge/Java-17-blue)
+![Spring Boot 3.2](https://img.shields.io/badge/Spring%20Boot-3.2-green)
+![React 18](https://img.shields.io/badge/React-18-61dafb)
+![Kafka](https://img.shields.io/badge/Kafka-KRaft-black)
+![Qdrant](https://img.shields.io/badge/Qdrant-1.9-red)
 
-**Live Demo:** [ishaanvijaywargia12.github.io/adaptive-lms](https://ishaanvijaywargia12.github.io/adaptive-lms)
+## Highlights
 
----
+- **RAG over course PDFs:** Apache Tika text, 1,000-character chunks with 200-character overlap, local
+  all-MiniLM-L6-v2 embeddings in Qdrant, top-5 chunks filtered by tenant and course, answered by Gemini
+  through LangChain4j and cached in Redis.
+- **Multi-tenancy:** one PostgreSQL schema per tenant (Flyway), tokens bound to their tenant, role checks on
+  the server.
+- **Ingestion as its own service ([PR #1](https://github.com/ishaanvijaywargia12/adaptive-lms/pull/1)):**
+  with it stopped, 3 uploads waited in Kafka and were all indexed 4-9 s after restart (2 runs).
+- **Verified end to end:** a smoke test logs in through the real OAuth2 PKCE flow, uploads a PDF with a
+  made-up fact, and checks the AI answer quotes it.
 
-## 🏗️ Architecture
+## What it does
 
-```
-┌─────────────────────────────────────────────────────┐
-│                   GitHub Pages (CDN)                │
-│              React 18 + Vite + TypeScript            │
-│     Framer Motion · TanStack Query · Keycloak-JS    │
-└──────────────────────┬──────────────────────────────┘
-                       │ HTTPS API calls
-┌──────────────────────▼──────────────────────────────┐
-│              Spring Boot 3 (Render.com)             │
-│   Multi-tenant (schema-per-tenant) · Kafka · Redis  │
-│   Keycloak OAuth2 · WebSocket/STOMP · Actuator      │
-└──┬──────┬──────┬──────┬──────┬──────────────────────┘
-   │      │      │      │      │
-  PG    Redis  Kafka  Qdrant  MinIO
-(Neon) (Upstash)(Upstash)(Render)(Render)
-```
+- **Courses:** instructors build courses from text, video, PDF and quiz lessons; admins approve them.
+- **AI doubt resolution:** a student asks a question; the answer is generated only from excerpts of that
+  course's PDFs, with the source chunks returned. See [RAG_IMPLEMENTATION.md](RAG_IMPLEMENTATION.md).
+- **Quizzes:** correct answers are sent only after submission, and grading happens on the server.
+- **Certificates:** PDF with a QR code on course completion, with public verification.
+- **Gamification:** points, badges, streaks, weekly and all-time leaderboards on Redis sorted sets.
+- **Notifications and live classes:** stored notifications pushed over WebSocket/STOMP; live-class
+  scheduling, chat and hand-raising.
+- **Plagiarism check:** word-count cosine similarity between submissions to the same assignment.
 
-### Tech Stack
+## Architecture
 
-| Layer | Technology |
-|---|---|
-| **Frontend** | React 18, Vite, TypeScript, TanStack Query, Framer Motion |
-| **Backend** | Spring Boot 3.2, Java 17, Maven |
-| **Auth** | Keycloak 23 (OAuth2 / OIDC), PKCE |
-| **Database** | PostgreSQL 15 (schema-per-tenant multi-tenancy) |
-| **Cache** | Redis 7 (leaderboards, session cache, RAG answer cache) |
-| **Messaging** | Apache Kafka (KRaft mode, 16 topics) |
-| **Vector DB** | Qdrant 1.9 (RAG embeddings, tenant-isolated) |
-| **Storage** | MinIO S3-compatible (PDFs, videos, certificates) |
-| **AI/RAG** | OpenAI text-embedding-ada-002 + gpt-4o-mini |
-| **Real-time** | WebSocket/STOMP + WebRTC (getUserMedia) |
-| **CI/CD** | GitHub Actions → GHCR → Render.com + GitHub Pages |
-| **Containers** | Docker + Docker Compose (full local stack) |
-
----
-
-## 🚀 Quick Start — Local Development
-
-### Prerequisites
-- Docker Desktop
-- Node 20+ (`nvm use 20`)
-- Java 17+
-
-### 1. Clone & configure
-
-```bash
-git clone https://github.com/ishaanvijaywargia12/adaptive-lms.git
-cd adaptive-lms
-cp .env.example .env
-# Edit .env and add your OPENAI_API_KEY (optional, only needed for AI Doubts)
+```mermaid
+flowchart LR
+  user["Browser"] --> nginx["nginx"]
+  nginx --> spa["React SPA"]
+  nginx --> api["Spring Boot backend<br/>REST API, OAuth2 auth server,<br/>doubt answering"]
+  user -->|"PUT PDF via presigned URL"| minio["MinIO<br/>PDFs, videos, certificates"]
+  api --> pg["PostgreSQL<br/>one schema per tenant"]
+  api --> redis["Redis<br/>answer cache, leaderboards"]
+  api -->|"ingestion requested"| kafka["Kafka"]
+  subgraph ingest ["ingestion-service, added in PR 1"]
+    ing["Tika, chunk, embed"]
+  end
+  kafka -->|"ingestion requested"| ing
+  ing -->|"indexed or FAILED, DLQ"| kafka
+  kafka -->|"indexed, doubt submitted"| api
+  ing -->|"read PDF"| minio
+  ing -->|"upsert vectors, only writer"| qdrant["Qdrant<br/>lms_course_chunks"]
+  api -->|"top-5 search, tenant and course filter"| qdrant
+  api -->|"prompt with excerpts"| gemini["Google Gemini"]
 ```
 
-### 2. Start all infrastructure services
+The ingestion-service is in this branch and lands on `main` with
+[PR #1](https://github.com/ishaanvijaywargia12/adaptive-lms/pull/1); before it, the same pipeline ran
+inside the backend.
+
+- **Schema-per-tenant PostgreSQL.** Hibernate routes each request to the tenant's schema
+  (`backend/.../tenant/`). The tenant comes from the token, so a client-supplied `X-Tenant-ID` header cannot
+  reach another tenant's data.
+- **One Qdrant collection, filtered on every query.** All searches go through `QdrantVectorRepository`,
+  which always applies `tenantId` and `courseId` payload filters. Cheaper than a collection per tenant; the
+  ingestion-service integration test checks one tenant's document counts zero points for another.
+- **Ingestion split along an existing async seam.** Ingestion is CPU-heavy and bursty, the API is
+  latency-sensitive, and the two talk only through Kafka. If ingestion is down, logins, the API and answers
+  on already-indexed material keep working. Rationale: [docs/ingestion-service.md](docs/ingestion-service.md).
+- **Versioned, contract-tested events.** Each service keeps its own DTOs; golden JSON in
+  [contracts/](contracts/README.md) is checked by both test suites. Every event carries `schemaVersion`.
+- **At-least-once and idempotent.** Transient failures retry with backoff (4 attempts); bad documents and
+  malformed messages go to `lms.rag.document.ingestion.dlq` and a FAILED event. Point IDs are derived from
+  tenant, course, file and chunk index, so re-indexing overwrites instead of duplicating.
+- **Async answers with a cache.** A cache hit returns 200 at once; a miss returns 202, the question goes
+  through Kafka, and the answer arrives by polling and a WebSocket notification.
+
+## Results
+
+All measured locally on the Docker Compose stack (Apple Silicon Mac) on 2026-12-05. Nothing was load-tested.
+
+| Result | How it was measured | Evidence |
+|---|---|---|
+| Uploads survive the ingestion-service being down; indexed **8.4 s and 4.2 s** after restart (2 runs) | Script stops the container, uploads 3 PDFs, confirms consumer lag of 3, restarts it, and times `docker start` to all 3 documents INDEXED (1 s polling, includes JVM startup). Then asks a question only the new PDFs can answer. | [infra/scripts/ingestion_decoupling_check.py](infra/scripts/ingestion_decoupling_check.py), [RESUME_NOTES.md](RESUME_NOTES.md), PR #1 |
+| End-to-end smoke test: every check passes, none skipped | Real OAuth2 PKCE login as the seeded users, then each feature through the public API: roles, course approval, PDF upload and indexing, grounded Gemini answer that must contain a fact only present in the PDF, at most 5 cited chunks, Redis cache hit, quizzes, certificates, leaderboards, notifications, live sessions, plagiarism, tenant isolation. Needs `GEMINI_API_KEY`; without it the answer checks are reported as skipped. | [infra/scripts/smoke_test.py](infra/scripts/smoke_test.py) |
+| **32/32** backend tests and **17/17** ingestion-service tests pass | `mvn test` in each module. The ingestion suite includes a Testcontainers test against real Kafka, Qdrant and MinIO (idempotent re-index, DLQ, tenant isolation). | `backend/src/test`, `ingestion-service/src/test`, PR #1 |
+
+Not measured: throughput, answer quality on a benchmark set, or retrieval accuracy. The smoke test checks one
+planted fact, not a dataset.
+
+## Quickstart
+
+Needs Docker Desktop. Python 3 (standard library only) runs the end-to-end checks.
 
 ```bash
 cd infra
-docker compose up -d postgres keycloak kafka redis qdrant minio elasticsearch kafka-init minio-init
-# Wait ~60 seconds for Keycloak to initialize
+cp .env.example .env          # optional: set GEMINI_API_KEY for AI answers
+docker compose up -d --build
 ```
 
-### 3. Start the backend
+Open http://localhost once `docker compose ps` shows the backend as healthy (about a minute after the build).
+Port 80 taken? Set `LMS_HTTP_PORT` and `APP_BASE_URL` together in `infra/.env`.
+
+Seeded users, in two tenants with separate data (`demo` and `acme`): `student@demo.com`,
+`instructor@demo.com`, `admin@demo.com`, and the same names `@acme.com`. They share one public demo password,
+set by `lms.seed.*-password` in `DataSeeder` (also used by the smoke test). Change it before exposing a deployment.
 
 ```bash
-cd backend
-# Option A: Using Maven (requires Java 17 + Maven 3.9)
-mvn spring-boot:run -Dspring-boot.run.profiles=dev
-
-# Option B: Using Docker
-docker compose -f ../infra/docker-compose.yml up backend
+python3 infra/scripts/smoke_test.py                  # end-to-end check of every feature
+python3 infra/scripts/ingestion_decoupling_check.py  # stop ingestion, upload, restart, time it
 ```
-
-### 4. Start the frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-# Open http://localhost:5173
-```
-
-### 5. Access services
 
 | Service | URL |
 |---|---|
-| **Frontend (dev)** | http://localhost:5173 |
-| **Backend API** | http://localhost:8080 |
-| **Swagger UI** | http://localhost:8080/swagger-ui.html |
-| **Keycloak Admin** | http://localhost:8180 (admin / admin123) |
-| **MinIO Console** | http://localhost:9001 (minioadmin / minioadmin123) |
+| App | http://localhost |
+| Swagger UI | http://localhost/swagger-ui.html |
+| MinIO console | http://localhost:9001 |
+| Qdrant dashboard | http://localhost:6333/dashboard |
+| Captured email (MailHog) | http://localhost:8025 |
+| Ingestion-service health | http://localhost:8081/actuator/health/readiness |
 
----
+### Development
 
-## 🌐 Free Cloud Deployment Guide
-
-This project deploys entirely for free using:
-
-| Service | For | Cost |
-|---|---|---|
-| **GitHub Pages** | React SPA hosting | Free forever |
-| **GitHub Actions** | CI/CD automation | Free for public repos |
-| **GitHub Container Registry** | Docker images | Free for public repos |
-| **Render.com** | Spring Boot + Keycloak | Free (30s cold start) |
-| **Neon.tech** | PostgreSQL | Free forever |
-| **Upstash** | Redis + Kafka | Free forever |
-
-**No credit card required anywhere.**
-
----
-
-### Step 1 — Set up Neon.tech (PostgreSQL)
-
-1. Go to [neon.tech](https://neon.tech) → Sign in with GitHub
-2. Create a new project (free tier, no card needed)
-3. Copy the **connection string** — looks like:
-   ```
-   postgresql://user:password@ep-xxx.us-east-2.aws.neon.tech/neondb?sslmode=require
-   ```
-4. Note it down for the GitHub Secrets step below.
-
----
-
-### Step 2 — Set up Upstash (Redis + Kafka)
-
-**Redis:**
-1. Go to [console.upstash.com](https://console.upstash.com) → Sign in with GitHub
-2. Create Redis → Region: US-East-1 → Free tier
-3. Copy the **Redis URL** (starts with `rediss://`)
-
-**Kafka:**
-1. In the same Upstash dashboard → Kafka → Create Cluster → Free tier
-2. Create topics matching the names in `infra/docker-compose.yml` (or let the backend auto-create them)
-3. Copy:
-   - **Bootstrap server** (e.g., `grizzly-xxx.upstash.io:9092`)
-   - **Username** and **Password** for SASL auth
-
----
-
-### Step 3 — Deploy to Render.com
-
-1. Go to [render.com](https://render.com) → Sign in with GitHub
-2. New → **Blueprint** → Connect this repository
-3. Render reads `render.yaml` automatically and creates the services
-4. For each service, set the environment variables manually in the Render dashboard:
-
-**Backend (`adaptive-lms-backend`) env vars:**
-
-| Variable | Value |
-|---|---|
-| `SPRING_DATASOURCE_URL` | Your Neon JDBC URL: `jdbc:postgresql://ep-xxx.../neondb?sslmode=require` |
-| `SPRING_DATASOURCE_USERNAME` | From Neon |
-| `SPRING_DATASOURCE_PASSWORD` | From Neon |
-| `SPRING_DATA_REDIS_URL` | Your Upstash Redis URL (`rediss://...`) |
-| `SPRING_KAFKA_BOOTSTRAP_SERVERS` | `grizzly-xxx.upstash.io:9092` |
-| `SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG` | `org.apache.kafka.common.security.scram.ScramLoginModule required username="xxx" password="xxx";` |
-| `KEYCLOAK_AUTH_SERVER_URL` | `https://adaptive-lms-keycloak.onrender.com` |
-| `APP_CORS_ORIGINS` | `https://ishaanvijaywargia12.github.io` |
-| `APP_BASE_URL` | `https://adaptive-lms-backend.onrender.com` |
-
-**Keycloak (`adaptive-lms-keycloak`) env vars:**
-
-| Variable | Value |
-|---|---|
-| `KC_DB_URL` | Same Neon connection string but JDBC format |
-| `KC_DB_USERNAME` | From Neon |
-| `KC_DB_PASSWORD` | From Neon |
-| `KEYCLOAK_ADMIN_PASSWORD` | Set a strong password |
-
-5. After deploy, note the service URLs (e.g., `https://adaptive-lms-backend.onrender.com`)
-
----
-
-### Step 4 — Configure GitHub Secrets
-
-Go to your repo → **Settings → Secrets and variables → Actions → New repository secret**
-
-Add these secrets:
-
-| Secret | Value |
-|---|---|
-| `VITE_API_URL` | `https://adaptive-lms-backend.onrender.com/api` |
-| `VITE_KEYCLOAK_URL` | `https://adaptive-lms-keycloak.onrender.com` |
-| `VITE_KEYCLOAK_REALM` | `lms-demo` |
-| `VITE_KEYCLOAK_CLIENT_ID` | `lms-frontend` |
-| `VITE_WS_URL` | `wss://adaptive-lms-backend.onrender.com/ws` |
-| `RENDER_BACKEND_DEPLOY_HOOK_URL` | From Render: Service → Settings → Deploy Hook |
-
----
-
-### Step 5 — Enable GitHub Pages
-
-1. Go to your repo → **Settings → Pages**
-2. Source: **GitHub Actions**
-3. Push any change to `frontend/` to trigger the first deploy
-4. Your site will be live at `https://ishaanvijaywargia12.github.io/adaptive-lms`
-
----
-
-## 📁 Project Structure
-
-```
-adaptive-lms/
-├── .github/
-│   └── workflows/
-│       ├── ci.yml              # Build & test on every push
-│       ├── cd.yml              # Build & push Docker images to GHCR
-│       └── deploy-pages.yml    # Deploy frontend to GitHub Pages
-├── backend/                    # Spring Boot application
-│   ├── src/main/java/com/lms/
-│   │   ├── module/             # Feature modules (quiz, course, gamification, etc.)
-│   │   ├── kafka/              # Event producers & consumers
-│   │   ├── tenant/             # Multi-tenancy (schema-per-tenant)
-│   │   └── scheduler/          # Cron jobs (streak reset, leaderboard sync)
-│   └── Dockerfile
-├── frontend/                   # React SPA
-│   ├── src/
-│   │   ├── pages/              # Quiz, Leaderboard, LiveSessions, AiDoubts, etc.
-│   │   ├── components/         # Shared UI components
-│   │   ├── contexts/           # AuthContext, ThemeContext
-│   │   └── lib/                # API client, Keycloak setup
-│   └── Dockerfile
-├── infra/
-│   ├── docker-compose.yml      # Full local stack
-│   ├── keycloak/               # Realm export for auto-import
-│   └── nginx/                  # Reverse proxy config
-├── k8s/                        # Kubernetes manifests (for future scale-up)
-├── render.yaml                 # Render.com Blueprint (free cloud deploy)
-└── README.md
-```
-
----
-
-## 🔑 Key Features
-
-- **Multi-tenant**: Schema-per-tenant isolation — each school/org gets its own DB schema
-- **Secure Quiz Delivery**: `isCorrect` fields stripped from API response until after submission
-- **Gamification**: XP points, badges, streaks, weekly/all-time leaderboards backed by Redis sorted sets
-- **AI Doubts (RAG)**: Upload PDFs → chunk → embed → store in Qdrant → GPT-4o-mini answers with citations
-- **Live Sessions**: WebRTC local video preview + WebSocket/STOMP signaling + hand raise + live chat
-- **Certificates**: iText 8 PDF generation with QR verification codes
-- **Kafka Event Bus**: 16 topics, idempotent consumers, dead-letter queues
-- **Keycloak PKCE**: OAuth2 with PKCE (no client secret in browser)
-
----
-
-## 🧑‍💻 Development Commands
+Infrastructure in Docker, services from source:
 
 ```bash
-# Backend
-mvn clean package -DskipTests       # Build jar
-mvn spring-boot:run                 # Run locally
-mvn test                            # Run unit tests
-
-# Frontend
-npm run dev                         # Dev server with HMR
-npm run build                       # Production build
-npx tsc --noEmit                    # Type check only
-
-# Docker (full stack)
-cd infra && docker compose up -d    # Start everything
-docker compose logs -f backend      # Stream backend logs
-docker compose down -v              # Teardown (removes volumes)
+cd infra && docker compose up -d postgres redis kafka kafka-init qdrant minio minio-init mailhog
+cd backend && mvn spring-boot:run            # Java 17+, Maven 3.9, port 8080
+cd ingestion-service && mvn spring-boot:run  # indexes uploaded PDFs, port 8081
+cd frontend && npm install && npm run dev    # http://localhost:5173
 ```
 
----
+Set `VITE_AUTH_AUTHORITY=http://localhost:8080` when the frontend runs on its dev server.
+`docker compose down -v` deletes all data.
 
-## 📄 License
+## Tests
 
-MIT License — feel free to use this as a portfolio project template.
+```bash
+cd backend && mvn test            # unit + integration; integration tests need Docker running
+cd ingestion-service && mvn test  # unit + Testcontainers (Kafka, Qdrant, MinIO)
+cd frontend && npx tsc --noEmit   # type check
+```
+
+49 tests in total (32 backend, 17 ingestion-service), all passing in the last recorded run (PR #1).
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs the frontend type check and build and both Maven suites.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 18, Vite, TypeScript, TanStack Query, Tailwind, oidc-client-ts |
+| Backend | Java 17, Spring Boot 3.2, Spring Data JPA / Hibernate, Spring Batch, Maven |
+| Auth | Spring Authorization Server inside the backend: OAuth2/OIDC with PKCE |
+| Data | PostgreSQL 15 (schema per tenant, Flyway), Redis 7, MinIO (S3-compatible) |
+| Messaging | Apache Kafka in KRaft mode; in-process `sync` mode for hosting without a broker |
+| AI | LangChain4j, all-MiniLM-L6-v2 (384 dims, runs in the JVM), Google Gemini, Apache Tika, Qdrant 1.9 |
+| Real time | WebSocket/STOMP over SockJS |
+| Infra | Docker Compose, Kubernetes manifests in `k8s/`, GitHub Actions, Render blueprint |
+
+## Limitations and honest scope
+
+- **Hosted demo is not dependable.** `deploy-pages.yml` publishes the frontend to GitHub Pages, but it needs
+  the backend from `render.yaml` on Render's free plan (0.1 CPU, 512 MB), which sleeps when idle and takes about
+  3 minutes to wake. The local embedding model does not fit in 512 MB, so AI answers do not run there, Kafka
+  is replaced by in-process events, and nothing indexes uploads. Run it locally for the full system.
+- **Kubernetes is not verified.** The manifests in `k8s/` (including the ingestion-service) have not been
+  applied to a cluster, and [DEPLOYMENT.md](DEPLOYMENT.md) has not been run against the current code.
+- **Unused services.** Keycloak and Elasticsearch are still in the Compose file as opt-in profiles, but the app
+  uses neither: the backend issues its own tokens, and course search queries PostgreSQL.
+- **Not built yet:** peer video in live classes (signaling is relayed, but no WebRTC connection is made);
+  a UI for assignments (API only, and no file-upload endpoint for submissions); a tenant onboarding screen
+  (new tenants come from `LMS_EXTRA_SEED_TENANTS`); silent session renewal (sessions last an hour).
+- **One embedding model in two places.** Backend and ingestion-service must use the same model; changing it
+  means re-indexing every document.
+
+## Repository layout
+
+```
+backend/src/main/java/com/lms/
+  config/      security, auth server, Kafka, Redis, RAG, seed data
+  tenant/      tenant resolution and Hibernate schema routing
+  kafka/       event producers and consumers
+  module/      features: course, quiz, ai, certificate, gamification, live, ...
+backend/src/main/resources/db/migration/
+  public/      shared tables      tenant/  per-tenant tables
+ingestion-service/  Kafka consumer: PDF -> chunks -> embeddings -> Qdrant
+contracts/     golden JSON for the events between backend and ingestion-service
+frontend/src/  pages, components, API client, auth
+infra/         docker-compose.yml, nginx, scripts/ (smoke test, decoupling check)
+k8s/           Kubernetes manifests
+render.yaml    Render blueprint
+```
+
+More detail: [RAG_IMPLEMENTATION.md](RAG_IMPLEMENTATION.md), [docs/ingestion-service.md](docs/ingestion-service.md),
+[CHEAT_SHEET.md](CHEAT_SHEET.md).

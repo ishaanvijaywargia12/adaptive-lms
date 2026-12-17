@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "eventId": "6f1c2a9e-0d4b-4c43-9a51-3b7e2f0c8d11",
+  "tenantId": "demo",
+  "occurredAt": [2026, 12, 5, 10, 15, 30, 123000000],
+  "courseId": "0b6d4f9a-6a8e-4d1f-9c3e-2f5a7b8c9d01",
+  "minioKey": "courses/0b6d4f9a-6a8e-4d1f-9c3e-2f5a7b8c9d01/lessons/42/lecture-1.pdf",
+  "originalFilename": "lecture-1.pdf"
+}

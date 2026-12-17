@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: ghcr.io/GITHUB_USERNAME/adaptive-lms-frontend:latest
+          image: ghcr.io/GITHUB_USERNAME/socrates-frontend:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 80

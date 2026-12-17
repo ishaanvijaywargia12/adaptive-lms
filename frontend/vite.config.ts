@@ -4,6 +4,8 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   base: process.env.VITE_BASE_PATH || "/",
+  // sockjs-client reads Node's `global`, which browsers do not define
+  define: { global: "globalThis" },
   server: {
     port: 5173,
     proxy: {

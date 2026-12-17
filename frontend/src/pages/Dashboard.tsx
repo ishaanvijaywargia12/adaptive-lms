@@ -2,15 +2,12 @@ import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
-  BookOpen, GraduationCap, Trophy, Flame, Star, ArrowRight, TrendingUp, Clock,
+  BookOpen, GraduationCap, Trophy, Flame, Star, ArrowRight, Clock,
   Brain, Sparkles, Zap, MessageSquare,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import api from "../lib/api";
 import { useAuth } from "../contexts/AuthContext";
-import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-} from "recharts";
 
 interface Stat { label: string; value: string | number; icon: React.ReactNode; color: string; subtext?: string }
 
@@ -56,13 +53,17 @@ export default function Dashboard() {
     queryFn: () => api.get("/my/recommendations").then(r => r.data.data),
   });
 
-  const completedCount = enrollments.filter((e: {completedAt: string}) => e.completedAt).length;
+  const { data: courseTitles = {} } = useQuery<Record<string, string>>({
+    queryKey: ["enrolled-course-titles", enrollments.map((e: {courseId: string}) => e.courseId).join()],
+    enabled: enrollments.length > 0,
+    queryFn: async () => {
+      const ids: string[] = enrollments.slice(0, 3).map((e: {courseId: string}) => e.courseId);
+      const courses = await Promise.all(ids.map(id => api.get(`/courses/${id}`).then(r => r.data.data)));
+      return Object.fromEntries(courses.map(c => [c.id, c.title]));
+    },
+  });
 
-  // Build weekly activity from enrollment progress (fallback to zeros)
-  const activityData = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((day, i) => ({
-    day,
-    minutes: Math.round((enrollments.length > 0 ? (enrollments.length * (i % 3 + 1) * 15) : 0)),
-  }));
+  const completedCount = enrollments.filter((e: {completedAt: string}) => e.completedAt).length;
 
   const stats: Stat[] = [
     {
@@ -132,13 +133,13 @@ export default function Dashboard() {
                     <span className="text-xs px-2 py-0.5 bg-violet-600/30 text-violet-300 border border-violet-700/40 rounded-full font-semibold">NEW</span>
                   </div>
                   <p className="text-slate-400 text-sm max-w-lg">
-                    Ask any question about your course content. AI searches through PDFs via vector embeddings and generates structured answers with GPT-4o-mini.
+                    Ask any question about your course content. AI searches through PDFs via vector embeddings and generates structured answers with Google Gemini.
                   </p>
                   <div className="flex flex-wrap gap-2 mt-3">
                     {[
-                      { icon: Brain, label: "Gemini 1.5 Flash", color: "text-violet-400" },
+                      { icon: Brain, label: "Google Gemini", color: "text-violet-400" },
                       { icon: Zap, label: "Qdrant Vector Search", color: "text-blue-400" },
-                      { icon: Sparkles, label: "Spring AI RAG", color: "text-brand-400" },
+                      { icon: Sparkles, label: "LangChain4j RAG", color: "text-brand-400" },
                       { icon: MessageSquare, label: "Redis Cache", color: "text-emerald-400" },
                     ].map(({ icon: Icon, label, color }) => (
                       <div key={label} className="flex items-center gap-1.5 text-xs bg-slate-800/60 px-2.5 py-1 rounded-full border border-slate-700/50">
@@ -167,41 +168,7 @@ export default function Dashboard() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        {/* Activity Chart */}
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="card xl:col-span-2"
-        >
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h2 className="text-lg font-semibold text-white">Weekly Activity</h2>
-              <p className="text-sm text-slate-400">Minutes of learning per day</p>
-            </div>
-            <TrendingUp className="w-5 h-5 text-brand-400" />
-          </div>
-          <ResponsiveContainer width="100%" height={180}>
-            <AreaChart data={activityData}>
-              <defs>
-                <linearGradient id="actGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-              <XAxis dataKey="day" stroke="#64748b" tick={{ fontSize: 12 }} />
-              <YAxis stroke="#64748b" tick={{ fontSize: 12 }} />
-              <Tooltip
-                contentStyle={{ background: "#1e293b", border: "1px solid #334155", borderRadius: 12 }}
-                labelStyle={{ color: "#94a3b8" }}
-              />
-              <Area type="monotone" dataKey="minutes" stroke="#3b82f6" strokeWidth={2} fill="url(#actGrad)" />
-            </AreaChart>
-          </ResponsiveContainer>
-        </motion.div>
-
+      <div className="grid grid-cols-1 gap-6">
         {/* Continue Learning */}
         <motion.div
           initial={{ opacity: 0, y: 16 }}
@@ -214,7 +181,7 @@ export default function Dashboard() {
             <Clock className="w-5 h-5 text-slate-400" />
           </div>
           <div className="space-y-3 flex-1">
-            {enrollments.slice(0, 3).map((e: {courseId: string; progressPercent: number}, i: number) => (
+            {enrollments.slice(0, 3).map((e: {courseId: string; progressPercent: number}) => (
               <Link
                 key={e.courseId}
                 to={`/courses/${e.courseId}`}
@@ -222,7 +189,7 @@ export default function Dashboard() {
               >
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-sm font-medium text-slate-200 group-hover:text-white transition-colors">
-                    Course {i + 1}
+                    {courseTitles[e.courseId] ?? "Course"}
                   </p>
                   <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-brand-400 transition-colors" />
                 </div>

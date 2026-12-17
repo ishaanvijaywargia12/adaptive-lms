@@ -1,0 +1,59 @@
+# ─── Ingestion Service ────────────────────────────────────────────────────────
+# Kafka consumer that embeds uploaded PDFs into Qdrant. No Service object: nothing
+# calls it over HTTP; the port is only for the kubelet's probes.
+# Replace GITHUB_USERNAME with your actual GitHub username.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingestion-service
+  namespace: lms
+  labels:
+    app: ingestion-service
+spec:
+  # Up to 3 replicas share the work: the request topic has 3 partitions
+  replicas: 1
+  selector:
+    matchLabels: {app: ingestion-service}
+  template:
+    metadata:
+      labels: {app: ingestion-service}
+    spec:
+      # A document interrupted by a restart is processed again by whichever pod gets the
+      # partition: its offset is committed only after the indexed event is sent
+      containers:
+        - name: ingestion-service
+          image: ghcr.io/GITHUB_USERNAME/socrates-ingestion-service:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8081
+          env:
+            - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+              value: kafka:29092
+            - name: MINIO_URL
+              value: http://minio:9000
+            - name: MINIO_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: lms-secrets, key: MINIO_ROOT_USER}
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: lms-secrets, key: MINIO_ROOT_PASSWORD}
+            - name: QDRANT_HOST
+              value: qdrant
+            - name: QDRANT_PORT
+              value: "6334"
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 5
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests: {cpu: "250m", memory: "512Mi"}
+            limits: {cpu: "1500m", memory: "1Gi"}

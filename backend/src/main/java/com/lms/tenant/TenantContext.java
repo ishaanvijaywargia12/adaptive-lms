@@ -19,4 +19,17 @@ public class TenantContext {
     public static void clear() {
         currentTenant.remove();
     }
+
+    /**
+     * Puts back the tenant that was active before a nested {@code setCurrentTenant}.
+     * In sync event mode a consumer runs on the request thread, so clearing there would
+     * drop the request's own tenant for everything that runs after the event.
+     */
+    public static void restore(String previousTenant) {
+        if (previousTenant == null) {
+            clear();
+        } else {
+            currentTenant.set(previousTenant);
+        }
+    }
 }

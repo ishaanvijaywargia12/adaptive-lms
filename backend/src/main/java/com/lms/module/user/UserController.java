@@ -30,6 +30,17 @@ public class UserController {
         return ResponseEntity.ok(ApiResponse.success(userService.listUsers(PageRequest.of(page, size))));
     }
 
+    public record InviteRequest(@jakarta.validation.constraints.Email @jakarta.validation.constraints.NotBlank String email,
+                                @jakarta.validation.constraints.NotBlank String role) {}
+
+    @PostMapping("/invite")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Create a user and email them a temporary password")
+    public ResponseEntity<ApiResponse<User>> invite(@jakarta.validation.Valid @RequestBody InviteRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Invitation sent",
+                userService.invite(request.email(), request.role())));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Get user by ID")

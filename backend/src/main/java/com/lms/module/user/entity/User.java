@@ -32,6 +32,7 @@ public class User extends BaseEntity {
     private boolean active = true;
 
     /** BCrypt-encoded password. Null for SSO-only users. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(name = "password_hash")
     private String passwordHash;
 

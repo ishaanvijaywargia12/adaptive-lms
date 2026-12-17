@@ -36,7 +36,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const profile = oidcUser.profile;
           const roles: string[] = (profile.roles as string[]) || [];
           setUser({
-            id: profile.sub,
+            id: (profile.user_id as string) ?? profile.sub,
             email: profile.email as string,
             name: `${profile.given_name ?? ""} ${profile.family_name ?? ""}`.trim(),
             roles,

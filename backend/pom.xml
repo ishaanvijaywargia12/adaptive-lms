@@ -12,10 +12,10 @@
     </parent>
 
     <groupId>com.lms</groupId>
-    <artifactId>adaptive-lms-backend</artifactId>
+    <artifactId>socrates-backend</artifactId>
     <version>1.0.0-SNAPSHOT</version>
-    <name>Adaptive LMS Backend</name>
-    <description>Production-grade multi-tenant Adaptive Learning Management System</description>
+    <name>Socrates Backend</name>
+    <description>Socrates: RAG-Powered Learning Platform</description>
 
     <properties>
         <java.version>17</java.version>
@@ -295,7 +295,7 @@
             <dependency>
                 <groupId>org.testcontainers</groupId>
                 <artifactId>testcontainers-bom</artifactId>
-                <version>1.19.3</version>
+                <version>1.21.3</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -351,6 +351,11 @@
                 <version>3.1.2</version>
                 <configuration>
                     <argLine>-XX:+EnableDynamicAgentLoading</argLine>
+                    <systemPropertyVariables>
+                        <!-- Testcontainers' bundled Docker client defaults to an API version
+                             recent Docker Engines reject with HTTP 400 -->
+                        <api.version>1.44</api.version>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
         </plugins>
